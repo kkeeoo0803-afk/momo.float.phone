@@ -658,7 +658,7 @@ export function playCallSpeech(
     const grouped: string[] = [];
     for (let i = 0; i < sentences.length; i += size) grouped.push(sentences.slice(i, i + size).join(" "));
     const units = options?.preserveWhole ? [text].filter(t => t.trim()) : grouped;
-    const ctx = options?.streamAudio && !options.preserveWhole && config.provider === 'Minimax'
+    const ctx = options?.streamAudio && sentences.length <= 1 && !options.preserveWhole && config.provider === 'Minimax'
         && /^speech-2\.8-(hd|turbo)$/i.test(config.model?.trim() || '') ? getAudioContext() : null;
     const run = async () => {
         if (controller.signal.aborted || options?.enabled?.() === false) throw new DOMException('播放已停止', 'AbortError');
@@ -680,8 +680,11 @@ export function playCallSpeech(
                     if (!cleaned) return [];
                     const { url, init } = minimaxRequest(cleaned, config, undefined, controller.signal, true);
                     const response = await fetch(url, init);
-                    options?.onStart?.(text);
-                    const wav = await readCallPcm(response, controller.signal, 44100, output.push);
+                    let started = false;
+                    const wav = await readCallPcm(response, controller.signal, 44100, frame => {
+                        if (!started) { started = true; options?.onStart?.(text); }
+                        output.push(frame);
+                    });
                     await output.wait();
                     options?.onPlayed?.(wav);
                     return [wav];

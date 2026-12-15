@@ -9,7 +9,7 @@ function load(name) {
 const {correctTranscript,closingTurn,emotionLimiter,stripHangup} = load('call-conversation');
 const roster = [{id:'a',name:'陈怜君',aliases:['小怜']}];
 const fix = text => correctTranscript(text,roster,['a']);
-for(const input of ['陈连军','陈莲君','陈联军','陈怜军']) assert.equal(fix(input),'陈怜君');
+for(const input of ['陈连军','陈莲君','陈联军','陈怜军','晨连军']) assert.equal(fix(input),'陈怜君');
 for(const input of ['连君','莲君']) assert.equal(fix(input),'怜君');
 assert.equal(fix('连君，你在吗？'),'怜君，你在吗？');
 assert.equal(fix('关于联军的电影'),'关于联军的电影');

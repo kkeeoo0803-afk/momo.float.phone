@@ -1,3 +1,4 @@
+import { createGroupCallPublisher } from "./call-group-stream";
 import { groupListeningRoomPrompt, CHARACTER_LISTENING_INVITE_PROTOCOL } from "./listen-together";
 import { MUSIC_LISTENING_INSTRUCTION } from "./music-listening";
 // lib/group-chat-engine.ts
@@ -10,7 +11,7 @@ import { loadCharacters } from "./character-storage";
 import { videoCallActionInstruction } from "./call-action-text";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
 import { runChatPluginTransform } from "./chat-plugin-hooks";
-import { buildChatPluginPromptFragments } from "./chat-plugin-storage";
+import { loadChatPlugins, buildChatPluginPromptFragments } from "./chat-plugin-storage";
 import {
     sendLLMRequest,
     sendLLMStreamRequest,
@@ -836,7 +837,7 @@ export async function generateGroupChatCompletion(
     session: ChatSession,
     history: ChatMessage[],
     callbacks?: ChatCompletionCallbacks,
-    options?: GroupChatPromptBuildOptions & { signal?: AbortSignal; skipMemorySummarization?: boolean },
+    options?: GroupChatPromptBuildOptions & { signal?: AbortSignal; skipMemorySummarization?: boolean; onCallSentence?: (result: {characterId: string; characterName: string; responseText: string}, index: number) => void },
 ): Promise<{ characterId: string; characterName: string; responseText: string }[]> {
     const { llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags } = await buildGroupChatPromptMessages(session, history, {
         appTags: options?.appTags,
@@ -848,6 +849,15 @@ export async function generateGroupChatCompletion(
     });
     const chars = loadCharacters();
     const participantIds = session.participantIds || [];
+    const early = !!options?.onCallSentence && enabledTools.length === 0 && !preset?.online_thinking_enabled
+        && !preset?.strip_texts?.some(Boolean)
+        && !regexes.some(config => config.rules.some(rule => !rule.disabled && rule.placement.includes(2)))
+        && !loadChatPlugins().some(plugin => plugin.enabled);
+    const publisher = early ? createGroupCallPublisher(text => parseGroupChatResponse(text, nameToId), (row, index) => options!.onCallSentence!(row, index)) : null;
+    const acceptDelta = async (delta: string) => {
+        await callbacks?.onStreamDelta?.(delta);
+        await publisher?.push(delta);
+    };
 
     const MAX_TOOL_ROUNDS = 5;
     const meta = { characterName: `群聊:${session.groupName || "群聊"}` };
@@ -891,7 +901,7 @@ export async function generateGroupChatCompletion(
                     debugSessionId: session.id,
                     signal: options?.signal,
                 }, {
-                    onDelta: (text) => callbacks?.onStreamDelta?.(text),
+                    onDelta: acceptDelta,
                     // 流式下 onReasoningDelta 是单段增量：累积后再喂 onReasoning（保持整段请求语义）
                     // 预设开启「线上标签解析」时不透传原生思维链（改由下方标签提取）
                     onReasoningDelta: onlineThinkingEnabled ? undefined : (text) => { streamReasoning += text; callbacks?.onReasoning?.(streamReasoning); },

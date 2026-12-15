@@ -7587,13 +7587,20 @@
 .call-voice-modern .gcall-tile-avatar { width: 62px; height: 62px; border-color: #d0e2ff35; }
 .call-voice-modern .gcall-tile-name { font-size: 13px; color: #edf4ff; }
 .call-voice-modern .gcall-tile[data-speaking] .gcall-tile-avatar, .call-voice-modern .voicecall-avatar[data-speaking] { border-color: #b8d6f9a0; animation: call-avatar-breathe 2.2s ease-in-out infinite; }
-.call-voice-modern .gcall-subtitle-overlay, .call-voice-modern .voicecall-subtitle-mask { justify-content: flex-end; padding: 20px 24px; }
-.call-voice-modern .gcall-subtitle-spacer { display: none; }
-.call-voice-modern .gcall-subtitle-bubble, .call-voice-modern .call-subtitle[data-role=assistant] { background: transparent; border: 0; box-shadow: none; text-align: center; align-self: center; color: #f4f7ffe0; max-width: 100%; font-size: 18px; line-height: 1.85; overflow-wrap: anywhere; white-space: pre-wrap; animation: call-subtitle-appear .45s ease-out; }
+.call-voice-modern .gcall-subtitle-overlay, .call-voice-modern .voicecall-subtitle-mask {
+  flex: 1 1 0%; min-height: 0; max-height: 56%; margin-top: auto;
+  justify-content: flex-start; padding: 14px 22px; overflow-y: auto; overflow-x: hidden;
+  touch-action: pan-y; overscroll-behavior-y: contain; overflow-anchor: none;
+  mask-image: none; -webkit-mask-image: none;
+}
+.call-voice-modern .voicecall-subtitle-mask[data-text-input] { padding-bottom: 64px; }
+.call-voice-modern .gcall-subtitle-overlay > *, .call-voice-modern .voicecall-subtitle-mask > * { flex-shrink: 0; }
+.call-voice-modern .gcall-subtitle-spacer { flex: 1 0 0; }
+.call-voice-modern .gcall-subtitle-bubble, .call-voice-modern .call-subtitle[data-role=assistant] { background: transparent; border: 0; box-shadow: none; text-align: center; align-self: center; color: #f4f7ffe0; max-width: 100%; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; animation: call-subtitle-appear .18s ease-out; }
 .call-voice-modern .call-subtitle-speech, .call-voice-modern .call-subtitle-action { color: #f4f7ffe0; text-align: center; }
 .call-voice-modern .call-subtitle[data-role=user] { display: none; }
 .call-voice-modern .gcall-subtitle-sender { font-size: 12px; opacity: .6; margin-bottom: 8px; }
-.call-voice-modern .gcall-subtitle-bubble:not(:last-child), .call-voice-modern .call-subtitle:not(:last-child) { opacity: .35; }
+.call-voice-modern .gcall-subtitle-bubble:not(:last-child), .call-voice-modern .call-subtitle:not(:last-child) { opacity: .72; }
 .call-voice-modern .ui-call-btn, .call-voice-modern .ui-call-mic { border-radius: 24px; background-color: #ffffff14; border: 1px solid #ffffff21; backdrop-filter: blur(16px); }
 .call-voice-modern .ui-call-btn-danger { background-color: #b64b61; border-color: #ef9fb333; }
 .call-voice-modern .gcall-controls-bar { gap: 32px; padding-top: 18px; }

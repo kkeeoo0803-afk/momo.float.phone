@@ -6,8 +6,9 @@ import { closingTurn, stripHangup, emotionLimiter } from "@/lib/call-conversatio
 import { loadCallPreferences, saveCallPreferences, prepareCallTranscript, callApiOverride, type CallPreferences } from "@/lib/call-preferences";
 import { callLanguageNote } from "@/lib/call-languages";
 import { CallSettingsPanel } from "./call-settings-panel";
+import { useCallSubtitles } from "./use-call-subtitles";
 import { useState, useRef, useEffect, useCallback } from "react";
-import { ChatSession, ChatMessage, loadChatMessages, pushChatMessage, updateChatMessage, getLatestCharacterStateValues, resolveChatUserAvatar } from "@/lib/chat-storage";
+import { ChatSession, ChatMessage, loadChatSessions, loadChatContacts, loadChatMessages, pushChatMessage, updateChatMessage, getLatestCharacterStateValues, resolveChatUserAvatar } from "@/lib/chat-storage";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import { generateGroupChatCompletion } from "@/lib/group-chat-engine";
 import { parseAIResponse } from "@/lib/rich-message-parser";
@@ -82,6 +83,13 @@ type GroupCallScreenProps = {
 export function GroupCallScreen({ type, session, characters, onEnd, initiator = "user", initiatorName, minimized = false, onMinimize, onRestore }: GroupCallScreenProps) {
     // 同 voice-call-screen：iOS 保留 Web Speech 免提 + Web Audio 播放；
     // 其余设备改按住说话 + 云端转写，播放走媒体元素。没配识别时回落旧行为。
+    const remarkFor = (id: string, fallback: string) => {
+        const contacts = loadChatContacts();
+        const contact = contacts.find(c => c.characterId === id);
+        return loadChatSessions().find(s => !s.isGroup && (s.chatAccountId || undefined) === (session.chatAccountId || undefined)
+            && (s.characterId === id || s.contactId === contact?.id || s.contactId === id))?.alias?.trim()
+            || (!session.chatAccountId ? contact?.nickname?.trim() : '') || fallback;
+    };
     const iosDeviceRef = useRef(isIOSDevice());
     const iosDevice = iosDeviceRef.current;
     // 同 voice-call-screen：能录音就有「按住说话」，转写只使用已绑定的识别方案。
@@ -131,7 +139,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     // 自动搭话的通知口：runConversationTurn 定义在 useCallAutoChat 之前，
     // 用 ref 转发避开循环依赖
     const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean) => void } | null>(null);
-    const subtitleScrollRef = useRef<HTMLDivElement>(null);
+    const subtitleScrollRef = useCallSubtitles(subtitles, preferences.subtitles, minimized);
     const messagesRef = useRef<ChatMessage[]>([]);
     const userNameRef = useRef<string>("你");
     const userAvatarRef = useRef<string | null>(null);
@@ -192,11 +200,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     useEffect(() => { interimTextRef.current = interimText; }, [interimText]);
 
     // Scroll subtitles to bottom
-    useEffect(() => {
-        if (subtitleScrollRef.current) {
-            subtitleScrollRef.current.scrollTop = subtitleScrollRef.current.scrollHeight;
-        }
-    }, [subtitles, interimText]);
+
 
     // ── Call timer ───────────────────────────────────
     useEffect(() => {
@@ -268,7 +272,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 if(!current())return;
                 const text=await transcribeBoundRecording(blob,controller.signal,undefined,"group_chat",language);
                 if(!current())return;
-                const cleaned=prepareCallTranscript(text,characters.map(c=>c.id),prefsRef.current.enhance);
+                const cleaned=prepareCallTranscript(text,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
                 if(!cleaned){stateRef.current="IDLE";setCallState("IDLE");continue;}
                 void runTurnRef.current(cleaned);return;
             } catch(error) {
@@ -298,7 +302,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const runConversationTurn = useCallback(async (userText?: string) => {
         if(stateRef.current==="ENDED" || generationRef.current) return;
         if(userText !== undefined) {
-            userText=prepareCallTranscript(userText,characters.map(c=>c.id),prefsRef.current.enhance);
+            userText=prepareCallTranscript(userText,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
             if(!userText){stateRef.current="IDLE";setCallState("IDLE");return;}
             autoCount.current=0;
         }
@@ -326,17 +330,11 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         setInterimText("");
 
         try {
-            const results = await generateGroupChatCompletion({...session,streamOnline:p.streaming}, messagesRef.current, undefined, {
-                appTags: ["group_chat", isVideo ? "video" : "voice"],
-                disableTools: true,
-            signal:controller.signal,
-            ...callApiOverride(p),
-            callNote:["当前为群通话，请短句自然交谈。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
-            });
-            if (stateRef.current === "ENDED") return;
-
-            for (const r of results) {
-                if (stateRef.current === "ENDED") return;
+            let queue = Promise.resolve();
+            let failed: unknown;
+            const published = new Map<number, string>();
+            const deliver = async (r: {characterId: string; characterName: string; responseText: string}) => {
+                if (stateRef.current === "ENDED" || controller.signal.aborted) return;
             shouldEnd ||= closing.finish(r.responseText);
 
                 const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseAIResponse(
@@ -349,7 +347,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 const displayText = cleanCallDisplayText(routeTag.text);
                 const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(routeTag.text), true), turnNumber.current);
 
-                if (!displayText && !(statusPanel || innerMonologue)) continue;
+                if (!displayText && !(statusPanel || innerMonologue)) return;
 
                 const aiMsg = pushChatMessage({
                     sessionId: session.id, role: "assistant",
@@ -365,17 +363,20 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                     stateValues: stateValues.length > 0 ? stateValues : undefined,
                     freshStateValues,
                     senderCharacterId: r.characterId,
-                    senderName: r.characterName,
+                    senderName: remarkFor(r.characterId, r.characterName),
                 });
                 messagesRef.current = [...messagesRef.current, aiMsg];
                 window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
 
-                setSubtitles(prev => [...prev, {
-                    id: aiMsg.id, role: "assistant",
-                    text: displayText,
-                    senderName: r.characterName,
-                    senderCharacterId: r.characterId,
-                }]);
+                let revealedText = "";
+                const showSubtitle = (text: string) => {
+                    revealedText += (revealedText && /[A-Za-z.!?]$/.test(revealedText) && /^[A-Za-z]/.test(text) ? " " : "") + text;
+                    setSubtitles(prev => [...prev.filter(sub => sub.id !== aiMsg.id), {
+                        id: aiMsg.id, role: "assistant", text: cleanCallDisplayText(revealedText),
+                        senderName: remarkFor(r.characterId, r.characterName), senderCharacterId: r.characterId,
+                    }]);
+                };
+                if (!resolveVoiceConfig(r.characterId) || !speechText.trim()) showSubtitle(displayText);
 
                 // TTS with this character's own voice config
                 setCallState("AI_SPEAKING");
@@ -387,7 +388,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                             blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
                                 preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                                 signal: controller.signal,
-                        onStart: text => setSubtitles(prev=>[...prev.filter(s=>s.id!==aiMsg.id), {id:aiMsg.id,role:"assistant",text:cleanCallDisplayText(text),senderName:r.characterName,senderCharacterId:r.characterId}]),
+                        onStart: showSubtitle,
+                        streamAudio: p.streaming && !iosDevice && !isBinauralEnabled(),
                         enabled: () => stateRef.current !== "ENDED",
                             });
                         audioAbortRef.current = playback.abort;
@@ -419,6 +421,28 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 }
                 }
                 setSpeakingCharId(null);
+            };
+            let results: {characterId: string; characterName: string; responseText: string}[];
+            try {
+                results = await generateGroupChatCompletion({...session,streamOnline:p.streaming}, messagesRef.current, undefined, {
+                appTags: ["group_chat", isVideo ? "video" : "voice"],
+                disableTools: true,
+            signal:controller.signal,
+            ...callApiOverride(p),
+            callNote:["当前为群通话，请短句自然交谈。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
+                onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
+                    published.set(index, (published.get(index) || "") + r.responseText);
+                    queue = queue.then(() => { if (!failed) return deliver(r); }).catch(error => { failed = error; });
+                } : undefined,
+                });
+            } finally { await queue; }
+            if (failed) throw failed;
+            for (const [index, r] of results.entries()) {
+                const prefix = published.get(index) || "";
+                if (prefix && !r.responseText.trimStart().startsWith(prefix.trimEnd())) throw new Error("已朗读内容与最终回答不一致，本轮已停止。");
+                const tail = prefix ? r.responseText.trimStart().slice(prefix.trimEnd().length).trim() : r.responseText;
+                shouldEnd ||= closing.finish(r.responseText);
+                if (tail) await deliver({...r, responseText: tail});
             }
 
         if(shouldEnd){hangupRef.current();return;}
@@ -936,7 +960,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                                         <span className="ts-40 opacity-60">{char.name?.[0] || "?"}</span>
                                     </div>
                                 ))}
-                                <div className="gcall-video-tile-name videocall-name">{char.name}</div>
+                                <div className="gcall-video-tile-name videocall-name">{remarkFor(char.id, char.name)}</div>
                                 {isSpeaking && <div className="gcall-video-speaking-ring" />}
                             </div>
                         );
@@ -1070,7 +1094,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                                         <span className="gcall-tile-initial">{char.name?.[0] || "?"}</span>
                                     )}
                                 </div>
-                                <div className="gcall-tile-name">{char.name}</div>
+                                <div className="gcall-tile-name">{remarkFor(char.id, char.name)}</div>
                                 <div className="gcall-wave-bars">
                                     <div className="gcall-wave-bar" />
                                     <div className="gcall-wave-bar" />

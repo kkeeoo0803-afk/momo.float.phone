@@ -40,7 +40,7 @@ export function correctTranscript(raw: string, roster: CallName[], active: strin
             const matches = candidates.get(sound(part));
             if (matches?.size !== 1) continue;
             const [[id, word]] = [...matches];
-            if (!active.includes(id) || (n >= 3 && word[0] !== part[0])) continue;
+            if (!active.includes(id)) continue;
             replacement = word;
             break;
         }

@@ -3,8 +3,9 @@ import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { closingTurn, stripHangup, emotionLimiter } from "@/lib/call-conversation";
 import { loadCallPreferences, saveCallPreferences, prepareCallTranscript, callApiOverride, type CallPreferences } from "@/lib/call-preferences";
 import { CallSettingsPanel } from "./call-settings-panel";
+import { useCallSubtitles } from "./use-call-subtitles";
 import { useState, useRef, useEffect, useCallback, type CSSProperties } from "react";
-import { ChatSession, ChatMessage, loadChatMessages, pushChatMessage, getLatestCharacterStateValues, updateChatMessage, deleteChatMessage, resolveChatCharacterAvatar } from "@/lib/chat-storage";
+import { ChatSession, ChatMessage, loadChatContacts, loadChatMessages, pushChatMessage, getLatestCharacterStateValues, updateChatMessage, deleteChatMessage, resolveChatCharacterAvatar } from "@/lib/chat-storage";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
@@ -228,7 +229,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     // 自动搭话按钮的拖动状态
     const autoChatDragRef = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
     const autoChatBoxRef = useRef<HTMLDivElement | null>(null);
-    const subtitleScrollRef = useRef<HTMLDivElement>(null);
+    const subtitleScrollRef = useCallSubtitles(subtitles, preferences.subtitles, minimized);
     const messagesRef = useRef<ChatMessage[]>([]);
     const _initUi = resolveUserIdentity(session.contactId, "chat");
     const userNameRef = useRef<string>(_initUi?.name || "你");
@@ -293,11 +294,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     }, []);
 
     // Scroll subtitles to bottom on change
-    useEffect(() => {
-        if (subtitleScrollRef.current) {
-            subtitleScrollRef.current.scrollTop = subtitleScrollRef.current.scrollHeight;
-        }
-    }, [subtitles, interimText]);
+
 
     // ── Resolve voiceBackground from IndexedDB ──────
 
@@ -510,10 +507,12 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     // ── Full conversation turn ──────────────────────
 
+    const displayName = session.alias?.trim() || (!session.chatAccountId ? loadChatContacts().find(c => c.id === session.contactId || c.characterId === character.id)?.nickname?.trim() : "") || character.name;
+
     const runConversationTurn = useCallback(async (userText?: string) => {
         if (stateRef.current === "ENDED") return;
     if (userText !== undefined) {
-        userText = prepareCallTranscript(userText,[session.contactId,character.id],prefsRef.current.enhance);
+        userText = prepareCallTranscript(userText,[session.contactId,character.id], prefsRef.current.enhance, session.chatAccountId);
         if (!userText) { stateRef.current="IDLE"; setCallState("IDLE"); return; }
     }
     turnNumber.current++;
@@ -576,7 +575,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 带上 messageIds 与实际朗读文本：前者让长按菜单能改到真实记录，
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}`;
-            const showSubtitle = (text: string) => setSubtitles(prev => [...prev.filter(s=>s.id!==subtitleId), { id: subtitleId, role: "assistant", text: cleanCallDisplayText(text), messageIds, speechText, spatialRoute: routeTag.points }]);
+            let revealedText = "";
+            const showSubtitle = (text: string) => {
+                revealedText += (revealedText && /[A-Za-z.!?]$/.test(revealedText) && /^[A-Za-z]/.test(text) ? " " : "") + text;
+                setSubtitles(prev => [...prev.filter(s=>s.id!==subtitleId), { id: subtitleId, role: "assistant", text: cleanCallDisplayText(revealedText), messageIds, speechText, spatialRoute: routeTag.points }]);
+            };
             if (!resolveVoiceConfig(session.contactId) || !speechText) showSubtitle(displayText);
 
             // 6. TTS —— 缩成悬浮窗也照常播。
@@ -653,7 +656,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 signal: callTurnRef.current?.signal,
                 ...callApiOverride(prefsRef.current),
             }, {
-                onCallSentence: streamOnline && turnLanguages.output !== "en" && resolveVoiceConfig(session.contactId) ? text => {
+                onCallSentence: streamOnline && turnLanguages.output !== "en" ? text => {
                     if (stateRef.current === "ENDED" || failed) return;
                     queue = queue.then(async () => {
                         if (failed || stateRef.current === "ENDED") return;
@@ -1106,7 +1109,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const shellOverlay = useShellCallOverlay({
         active: callState !== "CONNECTING" && callState !== "ENDED",
         label: "语音通话",
-        name: character.name,
+        name: displayName,
         characterId: character.id,
         avatar: bgImageResolved || resolveChatCharacterAvatar(character) || null,
         // 墙钟推算而不是直接读 callDurationRef：页面在后台被系统冻结时，
@@ -1199,9 +1202,9 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             <CallMiniWindow
                 characterId={session.contactId}
                 imageUrl={bgImageResolved || resolveChatCharacterAvatar(character) || null}
-                title={character.name}
+                title={displayName}
                 meta={[callState === "ENDED" ? "通话已结束" : "语音通话", formatTime(callDuration)]}
-                ariaLabel={`返回与${character.name}的语音通话`}
+                ariaLabel={`返回与${displayName}的语音通话`}
                 onRestore={onRestore}
                 // 长按小窗就地回复，不必先跳回通话界面
                 onReply={(text) => replyQueue.submit(text) !== "rejected"}
@@ -1276,7 +1279,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 {/* Top: Duration + Status */}
                 <div className="gcall-topbar">
                     <div className="gcall-topbar-title">
-                        {character.name}
+                        {displayName}
                     </div>
                     <div
                         className="gcall-topbar-sub"
@@ -1297,7 +1300,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                             {resolveChatCharacterAvatar(character) ? (
                                 <img
                                     src={resolveChatCharacterAvatar(character)}
-                                    alt={character.name}
+                                    alt={displayName}
                                     className="w-full h-full object-cover"
                                 />
                             ) : (
@@ -1328,7 +1331,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 </div>
 
                 <div className="text-center ts-18 font-semibold mb-2">
-                    {character.name}
+                    {displayName}
                 </div>
 
                 {/* Subtitle area — top fade via mask */}

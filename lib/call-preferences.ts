@@ -23,13 +23,13 @@ export function saveCallPreferences(p: CallPreferences) { kvSet(KEY,JSON.stringi
 export function callApiOverride(p: CallPreferences) {
     return { apiConfigId: p.api === 'global' ? loadBindingConfig().globalDefaults.apiConfigId : p.api === 'character' ? undefined : p.api, callModel: p.model.trim() || undefined };
 }
-export function prepareCallTranscript(text: string, active: string[], enhance = true) {
+export function prepareCallTranscript(text: string, active: string[], enhance = true, chatAccountId?: string) {
     const contacts = loadChatContacts(), sessions = loadChatSessions();
     const chars = loadCharacters();
     const ids = active.map(id => contacts.find(c=>c.id === id)?.characterId || id);
     const roster = chars.map(c => {
         const cc = contacts.filter(contact=>contact.characterId === c.id);
-        return { id:c.id, name:c.name, aliases: [ ...cc.map(contact=>contact.nickname || ''), ...sessions.filter(s=>!s.isGroup && (s.characterId === c.id || cc.some(contact=>contact.id === s.contactId))).map(s=>s.alias || '') ] };
+        return { id:c.id, name:c.name, aliases: [ ...cc.map(contact=>contact.nickname || ''), ...sessions.filter(s=>!s.isGroup && (s.chatAccountId || undefined) === chatAccountId && (s.characterId === c.id || cc.some(contact=>contact.id === s.contactId))).map(s=>s.alias || '') ] };
     });
     return correctTranscript(text, enhance ? roster : [], ids);
 }
