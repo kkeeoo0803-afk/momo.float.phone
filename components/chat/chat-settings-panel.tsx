@@ -1170,7 +1170,7 @@ export function ChatSettingsPanel({
                             <ChatInfoIcon icon={Sparkles} color={CONTENT_APP_ACCENTS.story} />
                             <div className="menu-label-group">
                                 <span className="menu-label">允许动作描写</span>
-                                <span className="menu-desc">开启后 TA 会写括号里的动作和神态；关闭则只说话。文字聊天和语音通话同时生效</span>
+                                <span className="menu-desc">开启后，聊天室将动作和神态显示为独立旁白，台词保留气泡；关闭则只说话</span>
                             </div>
                             <Toggle checked={allowActionDescription} onChange={setAllowActionDescription} />
                         </div>

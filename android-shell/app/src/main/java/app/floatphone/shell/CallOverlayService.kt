@@ -1,4 +1,8 @@
 package app.floatphone.shell
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.os.Bundle
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -94,7 +98,7 @@ data class ReplyTheme(
         fun build(key: String, label: String, bar: Long, text: Long, hint: Long, accent: Long, sendText: Long, muted: Long) =
             ReplyTheme(key, label, bar.toInt(), text.toInt(), hint.toInt(), accent.toInt(), sendText.toInt(), muted.toInt())
 
-        val DARK = build("dark", "暗夜", 0xF21B1B22, 0xFFFFFFFF, 0xFF8A93A6, 0xFF3B82F6, 0xFFFFFFFF, 0xFFC9D1E0)
+        val DARK = build("dark", "暗夜", 0xED191919, 0xFFFFFFFF, 0xFFABABAB, 0xFF525252, 0xFFFFFFFF, 0xFFDDDDDD)
         val LIGHT = build("light", "浅色", 0xF2FFFFFF, 0xFF1B1B22, 0xFF8A93A6, 0xFF3B82F6, 0xFFFFFFFF, 0xFF5A6270)
         val OCEAN = build("ocean", "深海", 0xF20E1A2B, 0xFFFFFFFF, 0xFF7E8DA6, 0xFF4C8DFF, 0xFFFFFFFF, 0xFF9FB0C9)
         val SAKURA = build("sakura", "樱粉", 0xF22A1B24, 0xFFFFFFFF, 0xFFB08A9C, 0xFFE56B9A, 0xFFFFFFFF, 0xFFC9A3B3)
@@ -209,12 +213,12 @@ class CallOverlayService : Service() {
         /** 旧版遗留的纯主题键存储位（1.0.5 及以前），读取时兜底用 */
         private const val PREF_THEME_LEGACY = "overlay_theme_key"
 
-        private const val MIN_W_DP = 88
+        private const val MIN_W_DP = 202
         private const val MIN_H_DP = 120
         private const val MAX_W_DP = 320
         private const val MAX_H_DP = 460
-        private const val DEFAULT_W_DP = 108
-        private const val DEFAULT_H_DP = 150
+        private const val DEFAULT_W_DP = 256
+        private const val DEFAULT_H_DP = 136
         private const val EDGE_DP = 14
 
         @Volatile
@@ -270,6 +274,20 @@ class CallOverlayService : Service() {
          * 就要变一次），为它排队一个 Service Intent 既慢又没必要。实例不在（没在通话）
          * 时静默忽略。
          */
+        fun updateCaption(id: String, text: String) {
+            val service = liveInstance ?: return
+            service.main.post {
+                if (id != service.currentCallId || service.caption == text) return@post
+                service.caption = text
+                service.bubble?.apply {
+                    this.text = text.ifBlank { "通话中…" }
+                    alpha = .45f
+                    translationY = service.dp(4).toFloat()
+                    animate().alpha(1f).translationY(0f).setDuration(180).start()
+                }
+            }
+        }
+
         fun updatePending(context: Context, count: Int) {
             liveInstance?.applyPendingCount(count)
         }
@@ -453,11 +471,18 @@ class CallOverlayService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val speechTimeout = Runnable {
+        stopLive()
+        replyInput?.setText(draftBefore)
+        toast("实时识别超时，请重试")
+    }
     private lateinit var windowManager: WindowManager
 
     private var charName = ""
     private var avatarUrl = ""
     private var metaText = ""
+    private var caption = ""
+    private var bubble: TextView? = null
     private var currentCallId = ""
 
     // 时长基准：网页把「已通话秒数」传进来，这里记下基准点，之后按墙钟推算。
@@ -496,7 +521,13 @@ class CallOverlayService : Service() {
                 charName = intent.getStringExtra(EXTRA_NAME).orEmpty()
                 avatarUrl = intent.getStringExtra(EXTRA_AVATAR).orEmpty()
                 metaText = intent.getStringExtra(EXTRA_META).orEmpty()
-                currentCallId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
+                val nextId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
+                if (currentCallId != nextId) {
+                    removeReplyBar()
+                    caption = ""
+                    bubble?.text = "通话中…"
+                }
+                currentCallId = nextId
                 running = true
                 stopped = false
                 // 登记实例：主题改动时要靠它把已弹出的回复条就地重绘
@@ -678,6 +709,7 @@ class CallOverlayService : Service() {
     /** 浮窗是否应该可见。预热时窗口已建好但先藏着，真正的显隐由它决定，
      *  这样「切后台」与「建窗口」两条时序谁先到都不会错。 */
     private var overlayVisible = false
+    private var glassImage: ImageView? = null
     private var bgImage: ImageView? = null
     private var nameView: TextView? = null
     private var metaView: TextView? = null
@@ -692,15 +724,68 @@ class CallOverlayService : Service() {
     private var replySend: Button? = null
     private var replyMic: Button? = null
     private var replyClose: Button? = null
-    /**
-     * 浮窗「按住说话」：原生只负责录音，转写交给网页。
-     *
-     * 以前是直接开系统 SpeechRecognizer，等于绕开用户在网页里配置的识别方案
-     * （硅基流动 / OpenAI）；用户明确不要这种「系统自己转一段字塞进来」的方式。
-     * 现在改成：按住录一段 m4a，松手把音频经 ShellBus 的 dictate 事件交给网页，
-     * 网页按「语音转文字」绑定逐条试云端识别，转完调用
-     * AndroidShell.setOverlayReplyDraft 回填输入框——只回填，不自动发送。
-     */
+    // 实时识别只写草稿。无系统服务时使用网页配置的录音识别。
+    private var liveSpeech: SpeechRecognizer? = null
+    private var draftBefore = ""
+    private var preferRecorder = false
+    private fun stopLive() {
+        main.removeCallbacks(speechTimeout)
+        val session = liveSpeech ?: return
+        liveSpeech = null
+        runCatching { session.destroy() }
+        replyInput?.isEnabled = true
+        replyMic?.alpha = 1f
+    }
+
+    private fun startLive(): Boolean {
+        if (preferRecorder) return false
+        val session = runCatching {
+            when {
+                Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                SpeechRecognizer.isRecognitionAvailable(this) -> SpeechRecognizer.createSpeechRecognizer(this)
+                else -> null
+            }
+        }.getOrNull() ?: return false
+        liveSpeech = session
+        return runCatching {
+            session.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                private fun preview(data: Bundle?) {
+                    if (session !== liveSpeech) return
+                    val words = data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (words.isNotEmpty()) replyInput?.apply { setText(draftBefore + words); setSelection(length()) }
+                }
+                override fun onPartialResults(partialResults: Bundle?) = preview(partialResults)
+                override fun onResults(results: Bundle?) {
+                    if (session !== liveSpeech) return
+                    preview(results)
+                    stopLive()
+                }
+                override fun onError(error: Int) {
+                    if (session !== liveSpeech) return
+                    stopLive()
+                    replyInput?.setText(draftBefore)
+                    preferRecorder = error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    toast(if (preferRecorder) "实时识别不可用，再按住可录音转写" else "没听清，请重试")
+                }
+            })
+            replyInput?.isEnabled = false
+            replyMic?.alpha = .55f
+            main.postDelayed(speechTimeout, 60000L)
+            session.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            })
+            true
+        }.getOrElse { stopLive(); false }
+    }
     private val micRecorder by lazy { HoldRecorder(this, main) }
     private var micId = ""
     /** 已把音频交给网页、等它转写回填中（期间不接新的一次录音） */
@@ -831,71 +916,48 @@ class CallOverlayService : Service() {
     /** 构建浮窗内容：底图 + 压暗遮罩 + 底部信息 + 右下缩放柄 + 长按弹出的回复框。 */
     private fun buildContentView(layout: FrameLayout) {
         layout.removeAllViews()
-        // 圆角矩形：窗口天生是矩形，给根布局铺一层圆角背景并开启 clipToOutline，
-        // 子视图（底图、压暗遮罩、文字）会被裁进这个圆角里；圆角外没有背景即透明，
-        // 看上去就是一块圆角矩形。
         layout.background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(Color.parseColor("#1B1B22"))
+            cornerRadius = dp(18).toFloat()
+            setColor(0xE6191919.toInt())
+            setStroke(dp(1), 0x30FFFFFF)
         }
         layout.clipToOutline = true
-
-        // 注意：底图不要挂 setOnClickListener。
-        // ImageView 可点击时会消费触摸事件，父容器（浮窗根布局）的拖动监听
-        // 就永远收不到 DOWN/MOVE，表现为「只能缩放、拖不动，一按还跳回 App」。
-        // 「轻点回前台」的判定统一放进 attachDrag 的抬手逻辑里。
+        val glass = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        if (Build.VERSION.SDK_INT >= 31) {
+            glass.alpha = .14f
+            val radius = dp(22).toFloat()
+            glass.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP))
+            layout.addView(glass, FrameLayout.LayoutParams(-1, -1))
+        }
+        glassImage = glass
         bgImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.parseColor("#1B1B22"))
-            isClickable = false
-            isFocusable = false
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF444444.toInt()) }
+            clipToOutline = true
         }
-        layout.addView(bgImage, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT,
-        ))
-
-        // 压暗遮罩：白字在任何底图上都读得清
-        layout.addView(View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.parseColor("#CC000000"), Color.parseColor("#00000000")),
-            )
-            isClickable = false
-        }, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT,
-        ))
-
+        layout.addView(bgImage, FrameLayout.LayoutParams(dp(38), dp(38)).apply { topMargin = dp(12); leftMargin = dp(12) })
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(8), dp(4), dp(8), dp(7))
-            isClickable = false
+            setPadding(dp(60), dp(10), dp(12), dp(12))
         }
         nameView = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setShadowLayer(4f, 0f, 1f, Color.parseColor("#99000000"))
+            setTextColor(Color.WHITE); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
         metaView = TextView(this).apply {
-            setTextColor(Color.parseColor("#E0FFFFFF"))
-            textSize = 10.5f
-            gravity = Gravity.CENTER
-            maxLines = 2
-            setShadowLayer(4f, 0f, 1f, Color.parseColor("#99000000"))
+            setTextColor(0xCCFFFFFF.toInt()); textSize = 10f; maxLines = 1
+        }
+        bubble = TextView(this).apply {
+            text = caption.ifBlank { "通话中…" }
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            ellipsize = TextUtils.TruncateAt.END
+            background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(0x20FFFFFF) }
         }
         info.addView(nameView)
         info.addView(metaView)
-        layout.addView(info, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM,
-        ))
+        info.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        layout.addView(info, FrameLayout.LayoutParams(-1, -1))
 
         // 左上角「待发 N」角标。
         // 之前只有网页小窗有，切到原生浮窗后从回复条发的消息在排队时毫无提示，
@@ -963,18 +1025,19 @@ class CallOverlayService : Service() {
         val minutes = total / 60
         val seconds = total % 60
         val stamp = "%02d:%02d".format(minutes, seconds)
-        metaView?.text = metaText.replace("{{time}}", stamp)
+        metaView?.text = metaText.replace("{{time}}", stamp).replace("\n", " · ")
     }
 
     private fun renderOverlay() {
         nameView?.text = charName.ifBlank { "通话" }
         renderMeta()
         val bitmap = avatarBitmap
+        glassImage?.setImageBitmap(bitmap)
         if (bitmap != null) {
             bgImage?.setImageBitmap(bitmap)
         } else {
             bgImage?.setImageDrawable(null)
-            bgImage?.setBackgroundColor(Color.parseColor("#2A2F3A"))
+
         }
     }
 
@@ -1369,6 +1432,7 @@ class CallOverlayService : Service() {
 
     /** 发送后自动收起输入条——用户要的就是「发完就消失，不占屏幕」。 */
     private fun submitReply() {
+        if (liveSpeech != null || micRecorder.active || micAwaitReply) return
         val text = replyInput?.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
         // 送给网页，按「用户发言」走一趟正常对话轮（会落聊天记录、触发角色回复）
@@ -1391,7 +1455,7 @@ class CallOverlayService : Service() {
     }
 
     private fun startOverlayDictation() {
-        if (micRecorder.active || micAwaitReply) return
+        if (liveSpeech != null || micRecorder.active || micAwaitReply) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -1399,6 +1463,8 @@ class CallOverlayService : Service() {
             ShellBus.dispatchOverlayEvent("needPermission")
             return
         }
+        draftBefore = replyInput?.text?.toString().orEmpty()
+        if (startLive()) return
         // 转写要靠网页里配置的识别方案，网页不在就录了也没人转
         if (!ShellBus.isWebAlive()) {
             toast("网页没在运行，识别不了，先打字吧")
@@ -1415,6 +1481,12 @@ class CallOverlayService : Service() {
 
     /** 松手：太短的当误触丢掉，够长的停下，把音频交给网页转写。 */
     private fun endOverlayDictation() {
+        liveSpeech?.let { session ->
+            main.removeCallbacks(speechTimeout)
+            main.postDelayed(speechTimeout, 4500L)
+            runCatching { session.stopListening() }.onFailure { stopLive() }
+            return
+        }
         if (!micRecorder.active) return
         if (android.os.SystemClock.elapsedRealtime() - micPressedAt < 400L) {
             finishOverlayDictation()
@@ -1447,6 +1519,8 @@ class CallOverlayService : Service() {
     private fun cancelOverlayDictation() = finishOverlayDictation()
 
     private fun finishOverlayDictation() {
+        if (liveSpeech != null) replyInput?.setText(draftBefore)
+        stopLive()
         if (micAwaitReply) ShellBus.dispatchOverlayEvent("cancelDictate",
             JSONObject().put("recordingId", micId).put("callId", currentCallId))
         micAwaitReply = false
@@ -1467,7 +1541,7 @@ class CallOverlayService : Service() {
             toast("没识别出文字，检查「语音转文字」绑定后再说一次")
             return
         }
-        input.setText(clean)
-        input.setSelection(clean.length)
+        input.append(clean)
+        input.setSelection(input.length())
     }
 }

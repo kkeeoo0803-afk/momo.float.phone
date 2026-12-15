@@ -30,6 +30,7 @@ type CallMiniWindowProps = {
     characterId?: string;
     /** 小窗背景图（角色头像 / 通话背景），没有就用纯色底 */
     imageUrl?: string | null;
+    caption?: string;
     title: string;
     /** 底部信息行，自上而下逐行显示（如时长、通话类型）。
      *  拆成数组而不是拼成一句：窗口可以缩到 88px 宽，拼成一句必被截断，
@@ -47,12 +48,12 @@ type CallMiniWindowProps = {
     onReply?: (text: string) => boolean | void;
 };
 
-const MIN_W = 88;
+const MIN_W = 202;
 const MIN_H = 120;
 const MAX_W = 320;
 const MAX_H = 460;
-const DEFAULT_W = 108;
-const DEFAULT_H = 150;
+const DEFAULT_W = 256;
+const DEFAULT_H = 136;
 /** 距屏幕边缘留白 */
 const EDGE = 14;
 /** 拖动判定阈值：位移超过它才算拖动，否则算点击 */
@@ -124,7 +125,7 @@ function readStoredGeometry(): Geometry | null {
     }
 }
 
-export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, onRestore, onReply, pendingCount = 0 }: CallMiniWindowProps) {
+export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ariaLabel, onRestore, onReply, pendingCount = 0 }: CallMiniWindowProps) {
     const [geo, setGeo] = useState<Geometry>(() => defaultGeometry());
     const [mounted, setMounted] = useState(false);
     // 长按弹出的快捷回复条。原生浮窗那边是另开一个独立窗口，网页里没有窗口
@@ -290,11 +291,12 @@ export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, 
     // 点回全屏。转写走同一套（有配置用用户的接口，没有就自家 ear /asr）。
     const hold = useHoldToTalk({
         characterId,
+        liveDraft: true,
         canStart: () => showReply,
         onTranscript: (text) => {
             const clean = text.trim();
             if (!clean) return;
-            setReplyText(clean);
+            setReplyText(previous => previous + clean);
             setShowReply(true);
         },
     });
@@ -322,11 +324,8 @@ export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, 
                 zIndex: 9000,
                 touchAction: "none",
                 cursor: "grab",
-                background: "#1b1b22",
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-                boxShadow: "0 10px 30px rgba(0,0,0,0.42)",
-                ...(imageUrl ? { backgroundImage: `url(${imageUrl})` } : {}),
+                background: "rgba(18,18,18,.84)", backgroundImage: "none", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
+                boxShadow: "0 8px 28px #0005,inset 0 0 0 1px #ffffff24",
             }}
             onPointerDown={handleDragDown}
             onPointerMove={handleDragMove}
@@ -343,39 +342,16 @@ export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, 
                 }
             }}
         >
-            <span
-                className="call-mini-window-overlay"
-                style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.05) 30%, rgba(0,0,0,0.62) 100%)", pointerEvents: "none" }}
-            />
-            {/* 底部信息栈：名字 + 逐行 meta，从下往上贴着窗口底部排。
-                左右留 10px，避免最下面那行跑到右下角缩放柄底下。 */}
-            <div
-                style={{
-                    position: "absolute", left: 0, right: 0, bottom: 0,
-                    display: "flex", flexDirection: "column", alignItems: "center",
-                    gap: 1, padding: "0 10px 7px", pointerEvents: "none",
-                }}
-            >
-                <span
-                    className="call-mini-window-name"
-                    style={{ maxWidth: "100%", fontSize: 12, fontWeight: 600, lineHeight: 1.25, color: "#fff", textShadow: "0 1px 4px rgba(0,0,0,0.6)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                >
-                    {title}
-                </span>
-                {(meta ?? []).map((line, index) => (
-                    <span
-                        key={`${index}-${line}`}
-                        style={{ maxWidth: "100%", fontSize: 10.5, lineHeight: 1.25, color: "rgba(255,255,255,0.88)", textShadow: "0 1px 4px rgba(0,0,0,0.6)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                    >
-                        {line}
-                    </span>
-                ))}
+            <div className="mini-call-card">
+                <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
+                <strong>{title}</strong><small>{meta?.join(" · ")}</small>
+                <div className="mini-call-line" key={caption} aria-live="polite" style={{WebkitLineClamp:Math.max(2, Math.floor((geo.h-72)/19))}}>{caption || "通话中…"}</div>
             </div>
             {/* 待发送角标：有排队消息时显示，点开小窗可按提示查看 */}
             {pendingCount > 0 && (
                 <span
                     style={{
-                        position: "absolute", top: 4, left: 4, zIndex: 4,
+                        position: "absolute", bottom: 5, left: 4, zIndex: 4,
                         padding: "2px 7px", borderRadius: 999,
                         background: "rgba(20,20,26,0.82)", backdropFilter: "blur(6px)",
                         color: "#fff", fontSize: 10, lineHeight: 1.4,
@@ -450,15 +426,16 @@ export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, 
         >
             <input
                 ref={replyInputRef}
-                value={replyText}
+                readOnly={hold.recState !== "idle"}
+                value={replyText + hold.partial}
                 onChange={(event) => setReplyText(event.target.value)}
                 onKeyDown={(event) => {
                     // 回车发送，与通话界面输入框一致；Esc 收起
-                    if (event.key === "Enter") { event.preventDefault(); submitReply(); }
+                    if (event.key === "Enter") { event.preventDefault(); if (hold.recState === "idle") submitReply(); }
                     if (event.key === "Escape") { event.preventDefault(); setShowReply(false); setReplyText(""); }
                 }}
                 placeholder={
-                    hold.recState === "recording" ? "松开转文字…"
+                    hold.recState === "recording" ? "正在听，松开可编辑…"
                         : hold.recState === "transcribing" ? "识别中…"
                             : hold.error || "说点什么…"
                 }
@@ -504,7 +481,7 @@ export function CallMiniWindow({ characterId, imageUrl, title, meta, ariaLabel, 
             <button
                 type="button"
                 onClick={submitReply}
-                disabled={!replyText.trim()}
+                disabled={!replyText.trim() || hold.recState !== "idle"}
                 aria-label="发送"
                 style={{
                     flexShrink: 0,

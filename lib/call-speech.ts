@@ -136,3 +136,9 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
         get published() { return published; },
     };
 }
+
+/** Keep paired translations, protocol blocks and stage directions intact. */
+export function callReplyLines(text: string): string[] {
+    if (/[\[\]【】<>（）()*|｜@`\\{}]/.test(text) || /^\s*(?:EN|ZH|旁白|动作|action|narration)\s*[:：]/im.test(text)) return [text];
+    return splitCallSpeech(text);
+}

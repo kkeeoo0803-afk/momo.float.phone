@@ -2181,7 +2181,7 @@ export async function buildChatPromptMessages(
     // 文字聊天和语音通话都经过这里，所以一个开关管两边。
     // 以前这里额外要求「没挂自定义提示词档案」，结果角色一挂档案开关就被跳过——
     // 开了等于没开。只有结构化输出（纯文本/JSON）才不能掺聊天格式，其余一律尊重开关。
-    const actionDescriptionApplies = resolvedAppId === "chat"
+    const actionDescriptionApplies = resolvedAppId === "chat" && !isOfflineMode
         && (!promptProfile || (promptProfile.output !== "plain_text" && promptProfile.output !== "json"));
     if (actionDescriptionApplies && character.actionDescription !== true) {
         llmMessages.push({
@@ -2197,11 +2197,15 @@ export async function buildChatPromptMessages(
         llmMessages.push({
             role: "system",
             content: [
-                "本轮允许动作描写，而且确实要写：每两三条消息里至少拎出一条，把此刻的动作、神态或表情单独占一行、整行用一对括号包住，例如「（她把杯子推到你面前，笑了一下）」。",
+                "本轮允许少量动作描写。结合场景，自然穿插看得见的动作、神态或表情，每次一小句，单独成行、整行用中文括号包住，例如「（她把杯子推到你面前，笑了一下）」。动作作为旁白显示，不是角色说出或发出的消息，不要把动作包在 [消息] 或 [语音条] 标签里。",
                 "动作不要和台词挤在同一行，也不要用星号；宁可少写也不要写成小说。只写看得见的东西，不写心理活动。",
-                "只产出台词、一句动作都不写，算这次回复不合格。",
+                "不要每句话都重复动作，不要为凑数量强行加动作，不改变角色设定或原有必要控制标记。",
             ].join("\n"),
         });
+    }
+    if (resolvedAppId === "chat" && !isOfflineMode && !effectiveAppTags?.includes("voice") && !effectiveAppTags?.includes("video")
+        && (!promptProfile || (promptProfile.output !== "plain_text" && promptProfile.output !== "json"))) {
+        llmMessages.push({ role: "system", content: "聊天室长回复按完整句子逐条发送。普通台词每句独立一段，段间空一行，保留充分内容，不要把长回复挤进一条气泡。使用 [消息] 格式时每句单独包裹。双语原文与译文保持在同一条，富媒体和控制标记保持完整。括号动作独立成行，不放进台词里。" });
     }
     if (promptProfile?.output === "plain_text") {
         llmMessages.push({

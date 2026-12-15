@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallBargeIn } from "./use-call-barge-in";
+import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { listenForUtterance } from "@/lib/call-listener";
 import { transcribeBoundRecording } from "@/lib/stt-cloud";
@@ -143,7 +143,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     // 自动搭话的通知口：runConversationTurn 定义在 useCallAutoChat 之前，
     // 用 ref 转发避开循环依赖
     const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean) => void } | null>(null);
-    const subtitleScrollRef = useCallSubtitles(subtitles, preferences.subtitles, minimized);
+    const subtitleScrollRef = useCallSubtitles(subtitles, true, minimized);
     const messagesRef = useRef<ChatMessage[]>([]);
     const userNameRef = useRef<string>("你");
     const userAvatarRef = useRef<string | null>(null);
@@ -305,12 +305,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     // ── Conversation turn ────────────────────────────
     const runConversationTurn = useCallback(async (userText?: string) => {
         if(stateRef.current==="ENDED") return;
-        if(userText !== undefined && generationRef.current) {
-            generationRef.current.abort();
-            audioAbortRef.current?.();
-            generationRef.current = null;
-            stateRef.current = "IDLE";
-        } else if (generationRef.current) return;
+        if (generationRef.current) return;
         if(userText !== undefined) {
             userText=prepareCallTranscript(userText,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
             if(!userText){stateRef.current="IDLE";setCallState("IDLE");return;}
@@ -454,7 +449,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 disableTools: true,
             signal:controller.signal,
             ...callApiOverride(p),
-            callNote:["当前为群通话。日常对话优先自然、简洁、适合一口气说完的短段，并在语义停顿处换行或分段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
+            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
                     prefetch(r.responseText, r.characterId);
@@ -470,25 +465,29 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 if (prefix && !r.responseText.trimStart().startsWith(prefix.trimEnd())) throw new Error("已朗读内容与最终回答不一致，本轮已停止。");
                 const tail = prefix ? r.responseText.trimStart().slice(prefix.trimEnd().length).trim() : r.responseText;
                 shouldEnd ||= closing.finish(r.responseText);
-                if (tail) await deliver({...r, responseText: tail});
+                for (const line of callReplyLines(tail)) await deliver({...r, responseText: line});
             }
 
         if (controller.signal.aborted || generationRef.current !== controller) return;
         if(shouldEnd){hangupRef.current();return;}
             if (stateRef.current !== "ENDED") {
-                // 说完一轮：安排下一次自动搭话
+                // 先释放当前控制器，再让队列在 IDLE 时补发下一条。
+                generationRef.current = null;
                 autoChatNotifyRef.current?.assistantSpoke(true);
+                stateRef.current = "IDLE";
                 setCallState("IDLE");
             }
         } catch (error: unknown) {
             console.error("[GroupCall] Error:", error);
             if (controller.signal.aborted || generationRef.current !== controller) return;
             if (stateRef.current !== "ENDED") {
+                generationRef.current = null;
                 setSubtitles(prev => [...prev, {
                     id: `err-${Date.now()}`, role: "assistant",
                     text: `⚠️ ${error instanceof Error ? error.message : String(error)}`,
                 }]);
                 autoChatNotifyRef.current?.assistantSpoke(false);
+                stateRef.current = "IDLE";
                 setCallState("IDLE");
             }
         } finally { if(generationRef.current===controller) generationRef.current=null; }
@@ -578,39 +577,38 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         }
     }, [androidTextInputOnly, inputMode]);
 
+    const replyQueue = useCallReplyQueue({
+        callState,
+        callStateRef: stateRef,
+        runTurn: (text) => { void runConversationTurn(text); },
+        active: callState !== "CONNECTING" && callState !== "ENDED",
+    });
     const handleTextSubmit = useCallback(() => {
         const text = typedText.trim();
         if (!text || callState === "CONNECTING" || callState === "ENDED") return;
-        if (sttRef.current) { sttRef.current.abort(); sttRef.current = null; }
-        setTypedText("");
-        runConversationTurn(text);
-    }, [typedText, callState, runConversationTurn]);
+        if (stateRef.current === "IDLE") {
+            const stt = sttRef.current; sttRef.current = null; stt?.abort();
+        }
+        if (replyQueue.submit(text) !== "rejected") setTypedText("");
+    }, [typedText, callState, replyQueue.submit]);
 
     // 按住说话（非 iOS）：按下录音，松开转写后回填输入框。群聊无单角色绑定，
     // 识别配置取第一个可用的 OpenAI 兼容语音配置。
 
-    useCallBargeIn({
-        enabled: autoMic && voiceReady && !micError && (callState === "PROCESSING" || callState === "AI_SPEAKING"),
 
-        scope: "group_chat",
-        language: preferences.languages.input,
-        spokenText: subtitles.filter(sub => sub.role === "assistant").slice(-3).map(sub => sub.text).join(" "),
-        onTranscript: text => { void runConversationTurn(text); },
-    });
 
     const holdInput = useHoldToTalk({
-        canStart: () => !["CONNECTING", "ENDED"].includes(stateRef.current),
+        canStart: () => stateRef.current === "IDLE" && !generationRef.current,
         onRecordingStart: () => {
-            generationRef.current?.abort();
-            generationRef.current = null;
-            audioAbortRef.current?.();
             stateRef.current = "USER_SPEAKING";
             setCallState("USER_SPEAKING");
             setInterimText("");
-            if (stateRef.current === "IDLE") setCallState("USER_SPEAKING");
         },
         onTranscribeStart: () => {
-            if (stateRef.current === "USER_SPEAKING") setCallState("PROCESSING");
+            if (stateRef.current === "USER_SPEAKING") {
+                stateRef.current = "PROCESSING";
+                setCallState("PROCESSING");
+            }
         },
         onTranscript: (text) => {
             void runConversationTurn(text);
@@ -618,7 +616,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         },
         onError: (message) => {
             setSubtitles(prev => [...prev, { id: `stt-err-${Date.now()}`, role: "assistant", text: `⚠️ ${message}` }]);
-            if (stateRef.current === "USER_SPEAKING" || stateRef.current === "PROCESSING") {
+            if (!generationRef.current && (stateRef.current === "USER_SPEAKING" || stateRef.current === "PROCESSING")) {
+                stateRef.current = "IDLE";
                 setCallState("IDLE");
             }
         },
@@ -652,21 +651,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     hangupRef.current=handleHangup;
     // 待发送队列：角色说话/思考时发来的消息先排队，空闲后自动补发，
     // 不再像从前那样忙就直接丢掉（浮窗回复条尤其容易空发）。
-    const replyQueue = useCallReplyQueue({
-        callState,
-        callStateRef: stateRef,
-        runTurn: (text) => { void runConversationTurn(text); },
-        interrupt: () => {
-            captureRef.current?.abort();
-            audioAbortRef.current?.();
-            generationRef.current?.abort();
-            generationRef.current = null;
-            stateRef.current = "IDLE";
-            setCallState("IDLE");
-            setSpeakingCharId(null);
-        },
-        active: callState !== "CONNECTING" && callState !== "ENDED",
-    });
+
 
     // 自动搭话：没人出声时让群里随机某位主动找话说（与语音/视频通话同一套配置）。
     // 放在 runConversationTurn / handleHangup 之后，避免 const 的暂时性死区。
@@ -704,13 +689,17 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
 
     // 安卓壳原生浮窗：切到别的 App 时挂一个能浮在上层的小窗。
     // 三个通话屏共用同一个 hook；放在 handleHangup 之后，避免 const 的暂时性死区。
+    const latestLine = preferences.subtitles ? subtitles.slice().reverse().find(item => item.role === "assistant") : undefined;
+    const caption = latestLine?.senderName ? latestLine.senderName + " · " + latestLine.text : latestLine?.text || "";
+    const overlayAvatar = characters.find(c => c.id === latestLine?.senderCharacterId)?.avatar || characters[0]?.avatar || null;
     useShellCallOverlay({
+        caption,
         active: callState !== "ENDED" && callState !== "CONNECTING",
         label: `群${callTypeLabel} (${characters.length + 1}人)`,
         name: `群${callTypeLabel}`,
         // 按群的第一个角色取「语音转文字」绑定；取不到就走全局默认
         characterId: undefined, // 群通话使用全局绑定，与群通话主界面一致
-        avatar: voiceBgResolved || resolvedBgs[characters[0]?.id || ""] || characters[0]?.avatar || null,
+        avatar: overlayAvatar,
         getDuration: () => callDurationRef.current,
         // 浮窗里发来的消息一律进队列：忙时排队、空闲时自动补发，不再静默丢弃
         onReply: (text) => { replyQueue.submit(text); },
@@ -742,7 +731,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         value={typedText}
                         onChange={e => setTypedText(e.target.value)}
                         className="call-text-input"
-                        placeholder="输入回复，可随时打断"
+                        placeholder="输入回复；通话忙时将排队发送"
                         disabled={false}
                     />
                     <button
@@ -937,7 +926,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     if (minimized) {
         return (
             <CallMiniWindow
-                imageUrl={voiceBgResolved || resolvedBgs[characters[0]?.id || ""] || characters[0]?.avatar || null}
+                imageUrl={overlayAvatar}
+                caption={caption}
                 title={`群${callTypeLabel}`}
                 meta={[`${characters.length + 1}人`, formatTime(callDuration)]}
                 ariaLabel={`返回群${callTypeLabel}`}
@@ -1190,13 +1180,13 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 {/* Subtitle overlay */}
                 <div className="gcall-subtitle-overlay" ref={subtitleScrollRef}>
                     <div className="gcall-subtitle-spacer" aria-hidden="true" />
-                    {subtitles.filter(sub=>preferences.subtitles && sub.role==="assistant").map((sub) => (
+                    {subtitles.filter(sub => preferences.subtitles || sub.role === "user").map((sub) => (
                         <div key={sub.id} className="gcall-subtitle-bubble" data-role={sub.role}>
                             {sub.senderName && <div className="gcall-subtitle-sender">{sub.senderName}</div>}
                             <BilingualTextBlock text={sub.text} mode="plain" className="call-subtitle-bilingual" defaultExpanded={session.collapseBilingualTranslation !== false ? false : true} />
                         </div>
                     ))}
-                    {false && interimText && callState === "USER_SPEAKING" && (
+                    {interimText && callState === "USER_SPEAKING" && (
                         <div className="gcall-subtitle-bubble" data-interim="">{interimText}</div>
                     )}
                 </div>

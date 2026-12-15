@@ -27,6 +27,7 @@ type ShellBridgeLike = {
     hideCallOverlay?: () => void;
     updateCallOverlay?: (name: string, avatar: string, meta: string, elapsedSeconds: number) => void;
     /** 左上角「待发 N」角标（0 = 隐藏）。新壳才有 */
+    updateCallCaption?: (id: string, caption: string) => void;
     updateCallOverlayPending?: (count: number) => void;
     stopCallOverlay?: () => void;
     /** 快捷回复条配色主题（存在壳侧 SharedPreferences） */
@@ -184,6 +185,11 @@ export function updateShellCallOverlay(params: {
  * 没有角标用户根本不知道消息还排着，只会以为「又空发了」。
  * 老壳没有这个方法，静默忽略。
  */
+export function updateShellCallCaption(id: string, caption: string) {
+    if (!isCompatibilityFeatureEnabled("callOverlay")) return;
+    try { bridge()?.updateCallCaption?.(id, caption); } catch { /* older shell */ }
+}
+
 export function updateShellCallOverlayPending(count: number): void {
     if (!isCompatibilityFeatureEnabled("callOverlay")) return;
 

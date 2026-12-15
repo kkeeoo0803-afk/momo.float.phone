@@ -6397,7 +6397,8 @@
 }
 
 .gcall-subtitle-spacer {
-  flex: 1 0 auto;
+  flex: 0 0 0;
+  height: 0;
   min-height: 0;
 }
 
@@ -7641,10 +7642,10 @@
 .call-voice-modern .gcall-tile-name { font-size: 13px; color: #edf4ff; }
 .call-voice-modern .gcall-tile[data-speaking] .gcall-tile-avatar, .call-voice-modern .voicecall-avatar[data-speaking] { border-color: #b8d6f9a0; animation: call-avatar-breathe 2.2s ease-in-out infinite; }
 .call-voice-modern .gcall-subtitle-overlay, .call-voice-modern .voicecall-subtitle-mask {
-  position: absolute; top: 50%; left: 0; right: 0; height: 34%; min-height: 0; max-height: none;
-  margin: 0; transform: translateY(-50%); justify-content: flex-start; padding: 14px 22px;
-  overflow-y: auto; overflow-x: hidden; touch-action: pan-y; overscroll-behavior-y: contain;
-  overflow-anchor: none; mask-image: none; -webkit-mask-image: none;
+  flex: 1 1 0%; min-height: 0; max-height: 56%; margin-top: auto;
+  justify-content: flex-start; padding: 14px 22px; overflow-y: auto; overflow-x: hidden;
+  touch-action: pan-y; overscroll-behavior-y: contain; overflow-anchor: none;
+  mask-image: none; -webkit-mask-image: none;
 }
 .call-voice-modern .voicecall-subtitle-mask[data-text-input] { padding-bottom: 64px; }
 .call-voice-modern .gcall-subtitle-overlay > *, .call-voice-modern .voicecall-subtitle-mask > * { flex-shrink: 0; }
@@ -7669,18 +7670,46 @@
   flex: 0 0 auto;
   padding-top: 18px;
 }
-.call-voice-modern .gcall-body:not(.gcall-video-root) > .voicecall-subtitle-mask {
-  flex: 0 1 34%;
-}
+
 .call-voice-modern .gcall-body:not(.gcall-video-root) > .call-text-input-panel ~ .call-primary-controls {
   margin-top: auto;
 }
 
-/* The live subtitle stays central. Older call text is available in history. */
-.call-voice-modern .voicecall-subtitle-mask > .call-subtitle:not(:last-child),
-.call-voice-modern .gcall-subtitle-overlay > .gcall-subtitle-bubble:not(:last-child) { display: none; }
-.call-voice-modern .voicecall-subtitle-mask > .call-subtitle:last-child,
-.call-voice-modern .gcall-subtitle-overlay > .gcall-subtitle-bubble:last-child { margin-block: auto; }
+.call-voice-modern .call-subtitle-bilingual { white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-history-toggle { width: 44px; height: 36px; }
 .call-history-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .call-history-popover-list { overscroll-behavior: contain; }
+
+.mini-call-card { display:grid; grid-template-columns:38px minmax(0,1fr) auto; gap:7px; padding:12px; pointer-events:none; color:white; align-items:center; }
+.mini-call-face { display:grid; place-items:center; grid-row:1/3; align-self:start; border-radius:50%; width:38px; height:38px; overflow:hidden; background:#444; }
+.mini-call-face img { width:100%; height:100%; object-fit:cover; }
+.mini-call-card strong,.mini-call-card small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
+.mini-call-card small { color:#ccc; font-size:10px; }
+.mini-call-line { grid-column:2/4; justify-self:start; max-width:100%; background:#ffffff19; border-radius:4px 14px 14px; padding:7px 10px; font-size:13px; line-height:19px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
+@media (prefers-reduced-motion:no-preference) {
+  .mini-call-line { animation:call-subtitle-appear .2s ease-out; }
+  .mini-call-face { animation:mini-pulse 2.6s ease-in-out infinite alternate; }
+}
+@keyframes mini-pulse { to { box-shadow:0 0 0 4px #ffffff18; } }
+
+/* Narration is an unboxed stage direction even with custom bubble decorations. */
+.chat-msg-wrapper[data-action-narration] .chat-bubble-stacked[data-narration] {
+  background: transparent !important; background-image: none !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  padding: 0 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  white-space: normal; min-height: 0;
+}
+.chat-msg-wrapper[data-action-narration] .chat-bubble-stacked[data-narration]::before,
+.chat-msg-wrapper[data-action-narration] .chat-bubble-stacked[data-narration]::after { display: none !important; }
+/* 纯动作行没有台词气泡，隐藏重复的头像和说话人名，压掉原消息行的额外间距。 */
+.chat-msg-wrapper[data-action-narration] .chat-msg-avatar,
+.chat-msg-wrapper[data-action-narration] .chat-group-sender-name { display: none !important; }
+.chat-msg-wrapper[data-action-narration] .chat-msg-content-wrap-stacked { gap: 0 !important; }
+.chat-msg-wrapper[data-action-narration] .chat-action-note {
+  max-width: 100%; margin: 5px 0; padding: 4px 0 4px 12px;
+  border: 0; border-left: 2px solid color-mix(in srgb, var(--c-text-muted, #888) 38%, transparent);
+  border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--c-text-muted, #888); font-size: calc(12px * var(--app-text-scale, 1));
+  line-height: 1.8; letter-spacing: .03em; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.chat-bubble-stacked .chat-seg-speech { white-space: pre-wrap; }

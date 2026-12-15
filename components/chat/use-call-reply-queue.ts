@@ -33,11 +33,9 @@ type UseCallReplyQueueParams = {
     runTurn: (text: string) => void;
     /** 通话是否还在进行（挂断后不再补发） */
     active: boolean;
-    /** 用户主动发送时是否取消当前生成和播放，立即接入新回合 */
-    interrupt?: () => void;
 };
 
-export function useCallReplyQueue({ callState, callStateRef, runTurn, active, interrupt }: UseCallReplyQueueParams) {
+export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: UseCallReplyQueueParams) {
     const queueRef = useRef<string[]>([]);
     const [pending, setPending] = useState(0);
     // runTurn 每秒可能重建（依赖计时等），走 ref 免得 flush 的 effect 跟着重装
@@ -54,18 +52,16 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active, in
         const trimmed = text.trim();
         if (!trimmed || !active) return "rejected";
         const state = callStateRef.current;
-        if (state === "ENDED") return "rejected";
-        const canInterrupt = !!interrupt && (state === "PROCESSING" || state === "AI_SPEAKING");
-        if (state !== "IDLE" && !canInterrupt) {
+        if (state === "ENDED" || state === "CONNECTING") return "rejected";
+        if (state !== "IDLE" || queueRef.current.length > 0) {
             if (queueRef.current.length >= MAX_PENDING_REPLIES) return "rejected";
             queueRef.current.push(trimmed);
             setPending(queueRef.current.length);
             return "queued";
         }
-        if (canInterrupt) interrupt?.();
         runTurnRef.current(trimmed);
         return "sent";
-    }, [active, interrupt, callStateRef]);
+    }, [active, callStateRef]);
 
     const clear = useCallback(() => {
         queueRef.current = [];
@@ -87,12 +83,12 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active, in
     // 自然停手；等角色这一轮说完、再次回到 IDLE 时接着发下一条。
     useEffect(() => {
         if (!active) return;
-        if (callState !== "IDLE") return;
+        if (callState !== "IDLE" || callStateRef.current !== "IDLE") return;
         if (queueRef.current.length === 0) return;
         const next = queueRef.current.shift();
         setPending(queueRef.current.length);
         if (next) runTurnRef.current(next);
-    }, [active, callState]);
+    }, [active, callState, callStateRef, pending]);
 
     // 通话结束：清空。挂断之后再把话补发出去就不对了。
     useEffect(() => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createSTTSession, type STTSession } from "@/lib/stt-service";
 import { startCallRecording, type ActiveCallRecording } from "@/lib/hold-recording";
 import { transcribeBoundRecording } from "@/lib/stt-cloud";
 
@@ -10,6 +11,7 @@ export type HoldToTalkOptions = {
     appId?: string;
     voiceMessage?: boolean;
     language?: "zh" | "en";
+    liveDraft?: boolean;
     canStart: () => boolean;
     onRecordingStart?: () => void;
     onTranscribeStart?: () => void;
@@ -21,6 +23,7 @@ export type HoldToTalkOptions = {
 type Press = {
     id: number;
     controller: AbortController;
+    live?: STTSession;
     recording?: ActiveCallRecording;
     startedAt: number;
     released: boolean;
@@ -44,12 +47,15 @@ function dataUrl(blob: Blob, signal: AbortSignal): Promise<string> {
 export function useHoldToTalk(options: HoldToTalkOptions) {
     const [recState, setRecState] = useState<HoldToTalkRecState>("idle");
     const [error, setError] = useState("");
+    const [partial, setPartial] = useState("");
+    const useRecorder = useRef(false);
     const current = useRef<Press | null>(null);
     const cancel = useCallback((reason = "") => {
         const press = current.current;
         current.current = null;
         press?.controller.abort();
         setRecState("idle");
+        setPartial("");
         setError(reason);
         if (press && reason) press.options.onError?.(reason);
     }, []);
@@ -74,6 +80,32 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
         setError("");
         setRecState("starting");
         try {
+            if (options.liveDraft && !useRecorder.current) {
+                let last = "";
+                const complete = (text: string) => {
+                    if (current.current !== press) return;
+                    cancel(text.trim() ? "" : "没听清，请重试");
+                    if (text.trim()) press.options.onTranscript(text.trim());
+                };
+                const session = createSTTSession({
+                    onInterim: text => { if (current.current === press) setPartial(last = text); },
+                    onFinal: complete, onEnd: () => complete(last), onNoSpeech: () => complete(last),
+                    onError: () => {
+                        if (current.current !== press) return;
+                        useRecorder.current = true;
+                        if (last) complete(last);
+                        else cancel("实时识别不可用，再按住可录音转写");
+                    },
+                }, options.language === "en" ? "en-US" : "zh-CN");
+                if (session.isSupported) {
+                    press.live = session;
+                    const timeout = window.setTimeout(() => complete(last), 60000);
+                    press.controller.signal.addEventListener("abort", () => { window.clearTimeout(timeout); session.abort(); });
+                    setRecState("recording");
+                    session.start();
+                    return;
+                }
+            }
             const recording = await startCallRecording({
                 signal: press.controller.signal, voiceMessage: options.voiceMessage,
                 onFailure: message => { if (current.current === press) cancel(message); },
@@ -93,6 +125,13 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
         const press = current.current;
         if (!press || press.id !== id || press.released) return;
         press.released = true;
+        if (press.live) {
+            setRecState("transcribing");
+            const timeout = window.setTimeout(() => { if (current.current === press) cancel("识别超时"); }, 5000);
+            press.controller.signal.addEventListener("abort", () => window.clearTimeout(timeout));
+            press.live.stop();
+            return;
+        }
         if (!press.recording || performance.now() - press.startedAt < 400) {
             cancel("请按住，等录音开始后说完再松开");
             return;
@@ -123,7 +162,7 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
         if (press && press.id === e.pointerId && !press.released) cancel("录音已取消");
     }
     return {
-        recState, error, cancel,
+        partial, recState, error, cancel,
         pressHandlers: {
             onPointerDown(e: React.PointerEvent) {
                 if (e.button !== 0 || !e.isPrimary || current.current) return;

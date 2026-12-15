@@ -9,6 +9,7 @@ import { parseAIResponse, type ParsedMessagePart } from "@/lib/rich-message-pars
 import { isKnownStickerLabel } from "@/lib/sticker-data";
 import { translateReasoningText } from "@/lib/reasoning-translate";
 import { resolveChineseThinkingPrompt, withChineseThinkingPrompt } from "@/lib/chinese-thinking-prompt";
+import { splitActionNarrationText } from "@/lib/action-narration";
 import { MessageBubble, MediaDetailModal, prewarmStickerCache, BilingualTextBlock, isStandaloneHtmlPreviewContent, normalizeTextBubbleContent, ACTION_NARRATION_SPLIT, hasActionNarration } from "./message-bubble";
 import { GeneratedImageErrorDialog } from "./generated-image-error-dialog";
 import { PhotoInputModal, TextPhotoModal, VoiceRecordModal, RedPacketModal, LocationInputModal, SystemInstructionModal } from "./rich-input-modals";
@@ -6880,6 +6881,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                 data-role={uiRole(msg)}
                                 {...(isIMessage && isTail ? { "data-imessage-tail": "" } : {})}
                                 {...(isEmptyBubble && renderMsg.reasoningText ? { "data-reasoning-empty": "" } : {})}
+                                {...(stackedBubble ? { "data-action-narration": "" } : {})}
                                 {...(isConsecutive ? { "data-consecutive": "" } : {})}
                                 {...(activeMessageId === msg.id ? { "data-active": "" } : {})}
                                 {...(highlightMessageId === msg.id ? { "data-highlight": "" } : {})}
@@ -7062,6 +7064,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                             data-ui={msg.role === "user" ? "bubble-user" : "bubble-bot"}
                                             data-msg-id={msg.id}
                                             data-media-type={renderMsg.mediaType || "text"}
+                                            data-narration={stackedBubble || undefined}
                                             {...(activeMessageId === msg.id ? { "data-active": "" } : {})}
                                             >
                                             {/* Message Actions Popup */}
@@ -7218,6 +7221,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                 const isLastPart = i === (streamPreview.parts?.length ?? 0) - 1;
                                 return part.texts.map((segText, j) => {
                                     const isTyping = isLastPart && j === part.texts.length - 1;
+                                    const body = splitActionNarrationText(segText, isTyping);
+                                    const narrated = body.some(item => item.type === "action");
                                     return (
                                         <div key={`stream-${part.characterId}-${i}-${j}`} className="chat-msg-wrapper" data-role="assistant">
                                             <div className="chat-msg-avatar flex flex-col items-center gap-1 shrink-0">
@@ -7227,9 +7232,11 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                             </div>
                                             <div className="chat-msg-content-wrap flex flex-col min-w-0 max-w-[70%]">
                                                 <span className="chat-group-sender-name">{part.characterName}</span>
-                                                <div className="chat-bubble-role-assistant chat-stream-bubble break-words rounded-md px-3 py-2">
+                                                <div className={`chat-bubble-role-assistant chat-stream-bubble break-words rounded-md px-3 py-2 ${narrated ? "chat-bubble-stacked" : ""}`} data-narration={narrated || undefined}>
                                                     {/* 流式预览用轻量 pre-wrap 渲染：避免每帧跑 markdown/双语解析导致闪烁卡顿 */}
-                                                    <div className="chat-stream-text whitespace-pre-wrap break-words">{segText}</div>
+                                                    <div className={narrated ? "chat-body-stack" : "chat-stream-text whitespace-pre-wrap break-words"}>
+                                                        {narrated ? body.map((item, k) => <div key={k} className={item.type === "action" ? "chat-action-note" : "chat-seg-speech"}>{item.text}</div>) : segText}
+                                                    </div>
                                                     {isTyping && <span className="chat-stream-cursor" aria-hidden="true" />}
                                                 </div>
                                             </div>
@@ -7240,6 +7247,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                         ) : streamPreview.texts && streamPreview.texts.length > 0 ? (
                             streamPreview.texts.map((segText, j) => {
                                 const isTyping = j === (streamPreview.texts?.length ?? 0) - 1;
+                                const body = splitActionNarrationText(segText, isTyping);
+                                const narrated = body.some(item => item.type === "action");
                                 return (
                                     <div key={`stream-seg-${j}`} className="chat-msg-wrapper" data-role="assistant">
                                         <div className="chat-msg-avatar flex flex-col items-center gap-1 shrink-0">
@@ -7248,9 +7257,11 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                             </div>}
                                         </div>
                                         <div className="chat-msg-content-wrap flex flex-col min-w-0 max-w-[70%]">
-                                            <div className="chat-bubble-role-assistant chat-stream-bubble break-words rounded-md px-3 py-2">
+                                            <div className={`chat-bubble-role-assistant chat-stream-bubble break-words rounded-md px-3 py-2 ${narrated ? "chat-bubble-stacked" : ""}`} data-narration={narrated || undefined}>
                                                 {/* 流式预览用轻量 pre-wrap 渲染：避免每帧跑 markdown/双语解析导致闪烁卡顿 */}
-                                                <div className="chat-stream-text whitespace-pre-wrap break-words">{segText}</div>
+                                                <div className={narrated ? "chat-body-stack" : "chat-stream-text whitespace-pre-wrap break-words"}>
+                                                        {narrated ? body.map((item, k) => <div key={k} className={item.type === "action" ? "chat-action-note" : "chat-seg-speech"}>{item.text}</div>) : segText}
+                                                    </div>
                                                 {isTyping && <span className="chat-stream-cursor" aria-hidden="true" />}
                                             </div>
                                         </div>

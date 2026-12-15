@@ -3013,6 +3013,11 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
          * Service 投递。
          */
         @JavascriptInterface
+        fun updateCallCaption(id: String, caption: String) {
+            CallOverlayService.updateCaption(id, caption)
+        }
+
+        @JavascriptInterface
         fun updateCallOverlayPending(count: Int) {
             runCatching { CallOverlayService.updatePending(this@MainActivity, count) }
         }

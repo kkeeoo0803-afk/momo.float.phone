@@ -489,10 +489,12 @@ function mapMarkdownOutsideCode(text: string, mapper: (segment: string) => strin
  * true ：角色消息里单独成行的（动描）拆成「台词气泡 + 左边竖线的旁白条」。
  * 关掉只是不拆，下面的解析函数和样式都还在，想开改这一行就行。
  */
+import { splitActionNarrationText } from "@/lib/action-narration";
+
 export const ACTION_NARRATION_SPLIT: boolean = true;
 
 /** 一条消息拆出来的段：说出口的话，还是括号里的动作。 */
-export type ChatBodySegment = { type: "speech" | "action"; text: string };
+export type { ChatBodySegment } from "@/lib/action-narration";
 
 /**
  * 把一条纯文本消息拆成「台词 + 动作」段。
@@ -501,31 +503,8 @@ export type ChatBodySegment = { type: "speech" | "action"; text: string };
  * 后者拆开会把一句话剁成两半。代码块里一律不拆，那里可能是真代码。
  * 没有任何动作段时返回单个 speech 段，调用方可以直接走老路径。
  */
-export function splitActionNarration(content: string): ChatBodySegment[] {
-    const cleaned = normalizeTextBubbleContent(content);
-    if (!cleaned) return [];
-    // 带代码块的消息整体不拆：行内代码/代码块里的一对括号多半不是动作描写。
-    if (/```|`[^`\n]+`/.test(cleaned)) return [{ type: "speech", text: cleaned }];
-
-    const segments: ChatBodySegment[] = [];
-    let buffer: string[] = [];
-    const flushSpeech = () => {
-        const text = buffer.join("\n").trim();
-        if (text) segments.push({ type: "speech", text });
-        buffer = [];
-    };
-    for (const line of cleaned.split(/\r?\n/)) {
-        const match = line.match(/^[ \t]*[（(]([^（()）\n]{1,200})[)）][ \t]*$/);
-        if (match) {
-            flushSpeech();
-            const inner = match[1].trim();
-            if (inner) segments.push({ type: "action", text: inner });
-        } else {
-            buffer.push(line);
-        }
-    }
-    flushSpeech();
-    return segments;
+export function splitActionNarration(content: string) {
+    return splitActionNarrationText(normalizeTextBubbleContent(content));
 }
 
 /** 这条消息里有没有单独成行的动作描写（决定气泡要不要拆成多块）。 */

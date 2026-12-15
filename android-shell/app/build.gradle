@@ -49,8 +49,8 @@ android {
         //         「语音转文字」绑定转写，结果只回填输入框不自动发送；绑定页新增独立 STT 槽。
         // 1.0.35：后台心跳——App 退后台时原生线程每 3 秒敲一次网页（shell-bg-tick），
         //         页面据此补跑追发轮询，浮窗挂着也能按设定延迟发出角色消息。
-        versionCode 36
-        versionName "1.0.37"
+        versionCode 37
+        versionName "1.0.38"
         buildConfigField "String", "SITE_URL", "\"${siteUrl}\""
     }
 

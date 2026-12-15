@@ -44,7 +44,7 @@ export type CallOverlayTheme = {
 export const CALL_OVERLAY_THEMES: CallOverlayTheme[] = [
     {
         key: "dark", label: "暗夜",
-        colors: { bar: "#1B1B22", barAlpha: 0.95, text: "#FFFFFF", hint: "#8A93A6", accent: "#3B82F6", sendText: "#FFFFFF", muted: "#C9D1E0" },
+        colors: { bar: "#191919", barAlpha: 0.95, text: "#FFFFFF", hint: "#ABABAB", accent: "#525252", sendText: "#FFFFFF", muted: "#DDDDDD" },
     },
     {
         key: "light", label: "浅色",
