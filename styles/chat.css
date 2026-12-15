@@ -5221,6 +5221,7 @@
 .call-history-popover-list { min-height: 0; overflow-y: auto; padding: 9px 12px 12px; }
 .call-history-entry { padding: 8px 10px; margin-bottom: 7px; border-radius: 12px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255,255,255,0.08); }
 .call-history-entry[data-role="user"] { background: rgba(255,255,255,0.13); }
+.call-history-entry-system { align-self: center; width: fit-content; max-width: 90%; padding: 4px 10px; margin: 4px auto 8px; border-radius: 999px; color: rgba(240, 244, 252, 0.58); background: rgba(255, 255, 255, 0.09); text-align: center; font-size: 11px; line-height: 1.4; }
 .call-history-role { margin-bottom: 2px; color: rgba(210, 224, 255, 0.68); font-size: 10px; }
 .call-history-empty { padding: 24px 8px; color: rgba(255,255,255,0.58); text-align: center; font-size: 12px; }
 
@@ -7660,6 +7661,20 @@
 @keyframes call-avatar-breathe { 0%,100% { box-shadow: 0 0 0 0 #b9d7ff08; transform: scale(1); } 50% { box-shadow: 0 0 30px 12px #b9d7ff24; transform: scale(1.025); } }
 @keyframes call-subtitle-appear { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .call-voice-modern .gcall-tile-avatar, .call-voice-modern .voicecall-avatar, .call-voice-modern .call-subtitle, .call-voice-modern .gcall-subtitle-bubble { animation: none !important; } }
+
+/* Keep the avatar in the upper half and the main call controls centered below it. */
+.call-voice-modern .gcall-body:not(.gcall-video-root) > .call-primary-controls {
+  margin-top: auto;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-top: 18px;
+}
+.call-voice-modern .gcall-body:not(.gcall-video-root) > .voicecall-subtitle-mask {
+  flex: 0 1 34%;
+}
+.call-voice-modern .gcall-body:not(.gcall-video-root) > .call-text-input-panel ~ .call-primary-controls {
+  margin-top: auto;
+}
 
 /* The live subtitle stays central. Older call text is available in history. */
 .call-voice-modern .voicecall-subtitle-mask > .call-subtitle:not(:last-child),

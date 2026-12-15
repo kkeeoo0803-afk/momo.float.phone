@@ -363,9 +363,9 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         messagesRef.current = loadChatMessages(session.id);
 
         // Insert system message (skip if already exists from strict mode remount)
-        const lastMsg = messagesRef.current[messagesRef.current.length - 1];
+        const lastCallStart = [...messagesRef.current].reverse().find(message => message.origin === "call" && message.content.includes("发起了语音通话"));
         const initRole = initiator === "character" ? "assistant" : "user";
-        if (!lastMsg || !(lastMsg.content.includes("发起了语音通话"))) {
+        if (!lastCallStart || messagesRef.current[messagesRef.current.length - 1]?.id !== lastCallStart.id) {
             const callMsg = initiator === "character"
                 ? `[我向${userNameRef.current}发起了语音通话]`
                 : `[我向${character.name}发起了语音通话]`;
@@ -373,6 +373,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 sessionId: session.id,
                 role: initRole,
                 content: callMsg,
+                origin: "call",
             });
             messagesRef.current = [...messagesRef.current, sysMsg];
         }
@@ -1019,8 +1020,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             role: "user",
             content: `[语音通话已结束]`,
             mediaData: { callDuration: formatTime(callDuration) },
+            origin: "call",
         });
         messagesRef.current = [...messagesRef.current, endMsg];
+        window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
 
         // Delay then close
         setTimeout(() => onEnd(), 1500);
@@ -1514,7 +1517,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
                 {/* Bottom controls */}
                 <div
-                    className="flex justify-center items-center gap-[40px] p-5"
+                    className="call-primary-controls flex justify-center items-center gap-[40px] p-5"
                     style={{ paddingBottom: "max(30px, env(safe-area-inset-bottom))" }}
                 >
                     {callState !== "ENDED" && callState !== "CONNECTING" ? androidTextInputOnly ? (

@@ -19,7 +19,21 @@ export function CallHistoryPopover({ sessionId, open, onToggle }: CallHistoryPop
 
     useEffect(() => {
         if (!open) return;
-        const refresh = () => setMessages(loadChatMessages(sessionId).filter(message => message.role === "user" || message.role === "assistant"));
+        const refresh = () => {
+            const allMessages = loadChatMessages(sessionId);
+            let latestCallStart = -1;
+            for (let index = allMessages.length - 1; index >= 0; index--) {
+                if (allMessages[index].content.includes("发起了语音通话")) {
+                    latestCallStart = index;
+                    break;
+                }
+            }
+            const currentCall = allMessages.slice(Math.max(0, latestCallStart));
+            setMessages(currentCall.filter(message =>
+                (message.origin === "call" || (message.origin == null && message.createdAt >= allMessages[Math.max(0, latestCallStart)]?.createdAt))
+                    && (message.role === "user" || message.role === "assistant"),
+            ));
+        };
         refresh();
         window.addEventListener("chat-messages-updated", refresh);
         return () => window.removeEventListener("chat-messages-updated", refresh);
@@ -53,9 +67,15 @@ export function CallHistoryPopover({ sessionId, open, onToggle }: CallHistoryPop
                             const text = messageText(message);
                             if (!text) return null;
                             return (
-                                <div key={message.id} className="call-history-entry" data-role={message.role}>
-                                    <div className="call-history-role">{message.role === "user" ? "我" : "对方"}</div>
-                                    <div>{text}</div>
+                                <div key={message.id} className={`call-history-entry${message.content === "[语音通话已结束]" ? " call-history-entry-system" : ""}`} data-role={message.content === "[语音通话已结束]" ? "system" : message.role}>
+                                    {message.content === "[语音通话已结束]" ? (
+                                        <div>{text}</div>
+                                    ) : (
+                                        <>
+                                            <div className="call-history-role">{message.role === "user" ? "我" : "对方"}</div>
+                                            <div>{text}</div>
+                                        </>
+                                    )}
                                 </div>
                             );
                         })}
