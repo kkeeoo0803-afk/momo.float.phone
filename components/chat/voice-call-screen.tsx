@@ -206,6 +206,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     const sttRef = useRef<STTSession | null>(null);
     const audioAbortRef = useRef<(() => void) | null>(null);
+    const turnAbortRef = useRef<AbortController | null>(null);
     const timerRef = useRef<NodeJS.Timeout | null>(null);
     const callStartRef = useRef<number>(0);
     const pausedAtRef = useRef<number | null>(null);
@@ -513,6 +514,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     const runConversationTurn = useCallback(async (userText?: string) => {
         if (stateRef.current === "ENDED") return;
+        turnAbortRef.current?.abort();
+        const turnController = new AbortController();
+        turnAbortRef.current = turnController;
+        const callSignal = callTurnRef.current?.signal;
+        const turnSignal = callSignal ? AbortSignal.any([callSignal, turnController.signal]) : turnController.signal;
     if (userText !== undefined) {
         userText = prepareCallTranscript(userText,[session.contactId,character.id], prefsRef.current.enhance, session.chatAccountId);
         if (!userText) { stateRef.current="IDLE"; setCallState("IDLE"); return; }
@@ -556,7 +562,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         try {
             let spokenPrefix = "";
             const deliver = async (responseText: string) => {
-                if (stateRef.current === "ENDED" || callTurnRef.current?.signal.aborted) return;
+                if (stateRef.current === "ENDED" || turnSignal.aborted || callTurnRef.current?.signal.aborted) return;
             // 4. Process response
             responseText = stripHangup(responseText);
             const { cleanParts, messageIds, speechMessageIds } = processAIResponse(responseText);
@@ -596,7 +602,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     const completedClips: Blob[] = [];
                     const playback = playCallSpeech(speechText, voiceConfig,
                         blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
-                            signal: callTurnRef.current?.signal,
+                            signal: turnSignal,
                             onStart: text => showSubtitle(text),
                         onPlayed: clip => {
                                 completedClips.push(clip);
@@ -651,17 +657,17 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             aiResponseText = flattenCompletionResult(await generateChatCompletion({ ...session, streamOnline }, messagesRef.current, {
                 appTags: ["chat", "voice"],
                 ephemeralSystemNote: [
-                    '当前正在语音通话。优先用简短自然的口语直接回应，避免一次长篇发言。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
+                    '当前正在语音通话。日常对话优先用自然、简洁、适合一口气说完的短段，并在语义停顿处换行或分段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
                     callLanguageNote(turnLanguages.output),
                     closing.note,
                 ].filter(Boolean).join('\n'),
-                signal: callTurnRef.current?.signal,
+                signal: turnSignal,
                 ...callApiOverride(prefsRef.current),
             }, {
                 onCallSentence: streamOnline && turnLanguages.output !== "en" ? text => {
-                    if (stateRef.current === "ENDED" || failed) return;
+                    if (stateRef.current === "ENDED" || turnSignal.aborted || failed) return;
                     queue = queue.then(async () => {
-                        if (failed || stateRef.current === "ENDED") return;
+                        if (failed || turnSignal.aborted || stateRef.current === "ENDED") return;
                         await deliver(text);
                         spokenPrefix += text;
                     }).catch(error => { failed = error; });
@@ -669,7 +675,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             }));
             } finally { await queue; }
             if (failed) throw failed;
-            if (stateRef.current === "ENDED") return;
+            if (stateRef.current === "ENDED" || turnSignal.aborted || turnAbortRef.current !== turnController) return;
             const fullText = aiResponseText.trimStart();
             const prefix = spokenPrefix.trim();
             if (prefix && !fullText.startsWith(prefix)) {
@@ -686,6 +692,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             }
         } catch (error: unknown) {
             console.error("[VoiceCall] Error:", error);
+            if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
             if (stateRef.current !== "ENDED") {
                 setSubtitles(prev => [...prev, {
                     id: `err-${Date.now()}`,
@@ -695,6 +702,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 scheduleNextAutoChat();
                 setCallState("IDLE");
             }
+        } finally {
+            if (turnAbortRef.current === turnController) turnAbortRef.current = null;
         }
     }, [session, iosDevice, processAIResponse, playCallAudio, scheduleNextAutoChat]);
 
@@ -998,6 +1007,13 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         callState,
         callStateRef: stateRef,
         runTurn: (text) => { void runConversationTurn(text); },
+        interrupt: () => {
+            captureRef.current?.abort();
+            audioAbortRef.current?.();
+            turnAbortRef.current?.abort();
+            stateRef.current = "IDLE";
+            setCallState("IDLE");
+        },
         active: callState !== "CONNECTING" && callState !== "ENDED",
     });
 

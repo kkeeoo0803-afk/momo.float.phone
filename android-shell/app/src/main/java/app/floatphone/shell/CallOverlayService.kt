@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -298,7 +299,7 @@ class CallOverlayService : Service() {
                 if (!instance.micAwaitReply || (id != null && id != instance.micId)) return@post
                 instance.micAwaitReply = false
                 instance.main.removeCallbacks(instance.micReplyTimeout)
-                instance.replyMic?.text = "🎙"
+                instance.replyMic?.text = ""
                 instance.toast(message.take(240))
             }
             return true
@@ -715,6 +716,10 @@ class CallOverlayService : Service() {
     private var posY = 0
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun lineIcon(resourceId: Int): Drawable? = runCatching {
+        androidx.core.content.ContextCompat.getDrawable(this, resourceId)?.mutate()
+    }.getOrNull()
 
     private fun clampGeometry() {
         val screenW = resources.displayMetrics.widthPixels
@@ -1167,22 +1172,24 @@ class CallOverlayService : Service() {
             }
         }
         val send = Button(this).apply {
-            text = "发送"
-            textSize = 13f
-            // Button 默认最小宽 88dp，一条窄条上放三个按钮会挤掉输入框
+            text = ""
+            contentDescription = "发送"
             minWidth = 0
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = null
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.ic_menu_send), null)
             setOnClickListener { submitReply() }
         }
         // 「按住说话」：浮窗被拖到别处时懒得打字，按住说、松手交给网页转写。
         // 用触摸事件而不是点击事件：ACTION_DOWN 开始录音、ACTION_UP 停下并把音频上行。
         val mic = Button(this).apply {
-            text = "🎙"
+            text = ""
             contentDescription = "按住说话，松开后识别并回填"
             textSize = 18f
             minWidth = 0
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = null
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.ic_btn_speak_now), null)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -1205,10 +1212,11 @@ class CallOverlayService : Service() {
         // 原先还有个「回到通话」——用户反馈条上不要它：想回全屏直接轻点浮窗即可，
         // 一条窄条上挤太多按钮反而容易点错。
         val close = Button(this).apply {
-            text = "收起"
-            textSize = 13f
+            text = ""
+            contentDescription = "收起"
             minWidth = 0
             background = null
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.arrow_down_float), null)
             setOnClickListener { removeReplyBar() }
         }
         bar.addView(replyInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1337,11 +1345,12 @@ class CallOverlayService : Service() {
         }
         // 按字段上色，别按 child 下标——加/减按钮时下标会错位
         replyMic?.setTextColor(theme.text)
-        replyMic?.background = GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
-            setColor(theme.accent)
-        }
+        replyMic?.background = null
+        replyMic?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.text)
+        replySend?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.sendText)
         replyClose?.setTextColor(theme.muted)
+        replyClose?.background = null
+        replyClose?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.muted)
     }
 
     /** 配色变了：已弹出的回复条就地重绘（网页侧调完立刻能看到效果）。 */
@@ -1377,7 +1386,7 @@ class CallOverlayService : Service() {
     private val micReplyTimeout = Runnable {
         if (!micAwaitReply) return@Runnable
         finishOverlayDictation()
-        replyMic?.text = "🎙"
+        replyMic?.text = ""
         toast("识别没成功，再说一次")
     }
 
@@ -1396,7 +1405,7 @@ class CallOverlayService : Service() {
             return
         }
         val error = micRecorder.start(60_000L) { reason ->
-            replyMic?.text = "🎙"
+            replyMic?.text = ""
             toast(reason)
         }
         if (error != null) { toast(error); return }
@@ -1415,7 +1424,7 @@ class CallOverlayService : Service() {
         replyMic?.text = "…"
         val bytes = micRecorder.finish(true)
         if (bytes == null || bytes.isEmpty()) {
-            replyMic?.text = "🎙"
+            replyMic?.text = ""
             toast("没录到声音，再说一次")
             return
         }
@@ -1443,14 +1452,14 @@ class CallOverlayService : Service() {
         micAwaitReply = false
         main.removeCallbacks(micReplyTimeout)
         micRecorder.finish(false)
-        replyMic?.text = "🎙"
+        replyMic?.text = ""
     }
 
     /** 网页转写完成后的回填：只写进输入框，不自动发送。 */
     private fun applyReplyDraft(text: String) {
         micAwaitReply = false
         main.removeCallbacks(micReplyTimeout)
-        replyMic?.text = "🎙"
+        replyMic?.text = ""
         val input = replyInput ?: return
         val clean = text.trim()
         if (clean.isEmpty()) {

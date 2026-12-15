@@ -33,9 +33,11 @@ type UseCallReplyQueueParams = {
     runTurn: (text: string) => void;
     /** 通话是否还在进行（挂断后不再补发） */
     active: boolean;
+    /** 用户主动发送时是否取消当前生成和播放，立即接入新回合 */
+    interrupt?: () => void;
 };
 
-export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: UseCallReplyQueueParams) {
+export function useCallReplyQueue({ callState, callStateRef, runTurn, active, interrupt }: UseCallReplyQueueParams) {
     const queueRef = useRef<string[]>([]);
     const [pending, setPending] = useState(0);
     // runTurn 每秒可能重建（依赖计时等），走 ref 免得 flush 的 effect 跟着重装
@@ -51,14 +53,13 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: 
     const submit = useCallback((text: string): ReplySubmitResult => {
         const trimmed = text.trim();
         if (!trimmed) return "rejected";
-        if (callStateRef.current === "IDLE") {
-            runTurnRef.current(trimmed);
-            return "sent";
+        if (callStateRef.current !== "IDLE") {
+            queueRef.current = [];
+            setPending(0);
+            interrupt?.();
         }
-        if (queueRef.current.length >= MAX_PENDING_REPLIES) return "rejected";
-        queueRef.current.push(trimmed);
-        setPending(queueRef.current.length);
-        return "queued";
+        runTurnRef.current(trimmed);
+        return "sent";
     }, [callStateRef]);
 
     const clear = useCallback(() => {

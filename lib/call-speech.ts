@@ -22,7 +22,20 @@ export function splitCallSpeech(text: string): string[] {
         if (unit) units.push(unit);
         start = i + 1;
     }
-    const tail = text.slice(start).trim();
+    let tail = text.slice(start).trim();
+    // A long sentence without a full stop should still reach the listener in
+    // natural breaths. Keep short clauses together, and only use commas when
+    // the current piece is already substantial. This leaves stories intact
+    // while preventing one very long TTS request from becoming one subtitle.
+    while (tail.length > 100) {
+        const window = tail.slice(0, Math.min(150, tail.length));
+        const matches = [...window.matchAll(/[，,、；;]/g)].filter(match => (match.index ?? 0) >= 58);
+        const match = matches.at(-1);
+        if (!match || match.index == null) break;
+        const cut = match.index + 1;
+        units.push(tail.slice(0, cut).trim());
+        tail = tail.slice(cut).trim();
+    }
     if (tail) units.push(tail);
     return units;
 }
@@ -108,7 +121,9 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
                 const plain = raw.replace(/\((?:breath|chuckle|laughs|sighs|inhale|exhale|gasps)\)/gi, '');
                 if (/[\[\]【】<>（）()*|｜@`\\{}]/.test(plain) || /^\s*(?:旁白|动作|action|narration)\s*[：:]/i.test(plain)) { held = true; return; }
                 if (/^\s*(?:EN|ZH)\s*[:：]/i.test(raw)) { held = true; return; }
-                if (!/[。！？!?.][”’"」』]*\s*$/.test(raw)) { held = true; return; }
+                const hardBoundary = /[。！？!?.][”’"」』]*\s*$/.test(raw);
+                const softBoundary = /[，,、；;][”’"」』]*\s*$/.test(raw) && raw.trim().length >= 58;
+                if (!hardBoundary && !softBoundary) { held = true; return; }
                 // Publish only after successful delivery. The caller owns the
                 // persistence of delivered text even if later generation fails.
                 await publish(raw);

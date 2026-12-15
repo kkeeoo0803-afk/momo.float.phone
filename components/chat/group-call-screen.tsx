@@ -302,7 +302,13 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
 
     // ── Conversation turn ────────────────────────────
     const runConversationTurn = useCallback(async (userText?: string) => {
-        if(stateRef.current==="ENDED" || generationRef.current) return;
+        if(stateRef.current==="ENDED") return;
+        if(userText !== undefined && generationRef.current) {
+            generationRef.current.abort();
+            audioAbortRef.current?.();
+            generationRef.current = null;
+            stateRef.current = "IDLE";
+        } else if (generationRef.current) return;
         if(userText !== undefined) {
             userText=prepareCallTranscript(userText,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
             if(!userText){stateRef.current="IDLE";setCallState("IDLE");return;}
@@ -336,7 +342,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             let failed: unknown;
             const published = new Map<number, string>();
             const deliver = async (r: {characterId: string; characterName: string; responseText: string}) => {
-                if (stateRef.current === "ENDED" || controller.signal.aborted) return;
+                if (stateRef.current === "ENDED" || controller.signal.aborted || generationRef.current !== controller) return;
             shouldEnd ||= closing.finish(r.responseText);
 
                 const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseAIResponse(
@@ -431,14 +437,16 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 disableTools: true,
             signal:controller.signal,
             ...callApiOverride(p),
-            callNote:["当前为群通话，请短句自然交谈。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
+            callNote:["当前为群通话。日常对话优先自然、简洁、适合一口气说完的短段，并在语义停顿处换行或分段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
+                    if (controller.signal.aborted || generationRef.current !== controller) return;
                     published.set(index, (published.get(index) || "") + r.responseText);
                     queue = queue.then(() => { if (!failed) return deliver(r); }).catch(error => { failed = error; });
                 } : undefined,
                 });
             } finally { await queue; }
             if (failed) throw failed;
+            if (controller.signal.aborted || generationRef.current !== controller) return;
             for (const [index, r] of results.entries()) {
                 const prefix = published.get(index) || "";
                 if (prefix && !r.responseText.trimStart().startsWith(prefix.trimEnd())) throw new Error("已朗读内容与最终回答不一致，本轮已停止。");
@@ -455,6 +463,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             }
         } catch (error: unknown) {
             console.error("[GroupCall] Error:", error);
+            if (controller.signal.aborted || generationRef.current !== controller) return;
             if (stateRef.current !== "ENDED") {
                 setSubtitles(prev => [...prev, {
                     id: `err-${Date.now()}`, role: "assistant",
@@ -614,6 +623,15 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         callState,
         callStateRef: stateRef,
         runTurn: (text) => { void runConversationTurn(text); },
+        interrupt: () => {
+            captureRef.current?.abort();
+            audioAbortRef.current?.();
+            generationRef.current?.abort();
+            generationRef.current = null;
+            stateRef.current = "IDLE";
+            setCallState("IDLE");
+            setSpeakingCharId(null);
+        },
         active: callState !== "CONNECTING" && callState !== "ENDED",
     });
 
