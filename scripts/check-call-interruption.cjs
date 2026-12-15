@@ -1,0 +1,18 @@
+const assert = require('assert/strict');
+const fs = require('fs');
+const ts = require('typescript');
+const vm = require('vm');
+const out = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/call-interruption.ts','utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: out.exports });
+const should = out.exports.shouldInterruptCall;
+for (const text of ['嗯','哦','对','好的','yeah','ok','']) assert.equal(should(text,'我在这里等你'),false,text);
+for (const text of ['等等','停一下','别说了','wait','我想换个话题','现在讲另一个故事']) assert.equal(should(text,'我在这里等你'),true,text);
+assert.equal(should('我在这里等你','我在这里等你，别担心。'),false);
+assert.equal(should('我在这里等妳','我在这里等你，别担心。'),false);
+const listener = fs.readFileSync('lib/call-listener.ts','utf8');
+assert.match(listener,/voiced < minVoicedMs/);
+const hook=fs.readFileSync('components/chat/use-call-barge-in.ts','utf8');
+assert.match(hook,/800, 420/);
+assert.ok(hook.indexOf('shouldInterruptCall(text') < hook.indexOf('onTranscript(text.trim())'));
+assert.match(hook,/controller.abort\(\)/);
+console.log('PASS acknowledgements, explicit interruption, sustained speech threshold, echo filtering and capture cancellation');

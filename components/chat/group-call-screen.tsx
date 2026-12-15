@@ -1,4 +1,6 @@
 "use client";
+
+import { useCallBargeIn } from "./use-call-barge-in";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { listenForUtterance } from "@/lib/call-listener";
 import { transcribeBoundRecording } from "@/lib/stt-cloud";
@@ -586,6 +588,16 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
 
     // 按住说话（非 iOS）：按下录音，松开转写后回填输入框。群聊无单角色绑定，
     // 识别配置取第一个可用的 OpenAI 兼容语音配置。
+
+    useCallBargeIn({
+        enabled: autoMic && voiceReady && !micError && (callState === "PROCESSING" || callState === "AI_SPEAKING"),
+
+        scope: "group_chat",
+        language: preferences.languages.input,
+        spokenText: subtitles.filter(sub => sub.role === "assistant").slice(-3).map(sub => sub.text).join(" "),
+        onTranscript: text => { void runConversationTurn(text); },
+    });
+
     const holdInput = useHoldToTalk({
         canStart: () => !["CONNECTING", "ENDED"].includes(stateRef.current),
         onRecordingStart: () => {

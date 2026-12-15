@@ -1,4 +1,6 @@
 "use client";
+
+import { useCallBargeIn } from "./use-call-barge-in";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { closingTurn, stripHangup, emotionLimiter } from "@/lib/call-conversation";
 import { loadCallPreferences, saveCallPreferences, prepareCallTranscript, callApiOverride, type CallPreferences } from "@/lib/call-preferences";
@@ -596,9 +598,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
             let paragraph = 0;
+            let currentSubtitleId = subtitleId;
             const showSubtitle = (text: string) => {
                 if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
                 const id = paragraph++ === 0 ? subtitleId : subtitleId + "-" + paragraph;
+                currentSubtitleId = id;
                 setSubtitles(prev => [...prev, { id, role: "assistant", text: cleanCallDisplayText(text), messageIds, speechText: text, spatialRoute: routeTag.points }]);
             };
             if (!resolveVoiceConfig(session.contactId) || !speechText) showSubtitle(displayText);
@@ -630,16 +634,17 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     const clips = await playback.promise;
                     if (audioAbortRef.current === playback.abort) audioAbortRef.current = null;
                     if (stateRef.current === "ENDED") return;
-                    cacheAudio(subtitleId, clips);
+                    if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
                     // Keep the original-audio archive contract. A single clip can
                     // be stored as before. Multi-clip archives use a lossless WAV
                     // assembled from decoded clips, never concatenated MP3 files.
                     const audioBlob = await combineCallAudio(clips);
-                    if (audioBlob && stateRef.current !== "ENDED") {
+                    if (audioBlob && stateRef.current !== "ENDED" && !turnSignal.aborted && turnAbortRef.current === turnController) {
                         void persistCallAudio(audioBlob, {
                             sessionId: session.id, characterId: session.contactId,
                         }).then(ref => {
                             if (!ref) return;
+                            if (turnSignal.aborted || turnAbortRef.current !== turnController) { void releaseCallAudioRef(ref); return; }
                             const targetId = speechMessageIds[0];
                             const target = targetId && loadChatMessages(session.id).find(item => item.id === targetId);
                             if (!target) { void releaseCallAudioRef(ref); return; }
@@ -852,6 +857,15 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const canListenRef = useRef(readyForVoice);
     canListenRef.current = readyForVoice;
     const listenTurn = callState === "IDLE" || callState === "USER_SPEAKING";
+    useCallBargeIn({
+        enabled: autoMic && readyForVoice && !micError && (callState === "PROCESSING" || callState === "AI_SPEAKING"),
+        contactId: session.contactId,
+        scope: "chat",
+        language: languages.input,
+        spokenText: subtitles.filter(sub => sub.role === "assistant").slice(-3).map(sub => sub.text).join(" "),
+        onTranscript: text => { void runConversationTurn(text); },
+    });
+
     const runTurnRef = useRef(runConversationTurn);
     runTurnRef.current = runConversationTurn;
     useEffect(() => {
@@ -1516,6 +1530,18 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                         </button>
                     ) : (
                         <>
+                            {(callState === "PROCESSING" || callState === "AI_SPEAKING") && (
+                                <button type="button" className="ui-call-btn ui-call-btn-muted" aria-label="打断并开始说话"
+                                    onClick={() => {
+                                        turnAbortRef.current?.abort();
+                                        audioAbortRef.current?.();
+                                        audioAbortRef.current = null;
+                                        setInputMode("voice");
+                                        setIsMuted(false);
+                                        stateRef.current = "IDLE";
+                                        setCallState("IDLE");
+                                    }}>插话</button>
+                            )}
                             {/* Mute button */}
                             <button
                                 aria-label={isMuted ? "取消静音" : "静音"}

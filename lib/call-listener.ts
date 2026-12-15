@@ -46,7 +46,7 @@ export function speechWav(frames: Float32Array[], rate: number) {
     return monoWav([output], 16000);
 }
 
-export function createUtterance(rate: number, onStart: () => void, pauseMs = 2000) {
+export function createUtterance(rate: number, onStart: () => void, pauseMs = 2000, minVoicedMs = 150) {
     let frames: Float32Array[] = [];
     let duration = 0, voiced = 0, quiet = 0, floor = 0.003;
     let started = false, finished = false;
@@ -67,7 +67,7 @@ export function createUtterance(rate: number, onStart: () => void, pauseMs = 200
         }
         if (!started) {
             while (duration > 430 && frames.length > 1) duration -= frames.shift()!.length * 1000 / rate;
-            if (voiced < 150) return null;
+            if (voiced < minVoicedMs) return null;
             started = true;
             onStart();
         }
@@ -81,7 +81,7 @@ export function createUtterance(rate: number, onStart: () => void, pauseMs = 200
     };
 }
 
-export async function listenForUtterance(signal: AbortSignal, onReady: () => void, onStart: () => void, pauseMs = 2000): Promise<Blob> {
+export async function listenForUtterance(signal: AbortSignal, onReady: () => void, onStart: () => void, pauseMs = 2000, minVoicedMs = 150): Promise<Blob> {
     const canceled = () => new DOMException('收音已取消', 'AbortError');
     if (signal.aborted) throw canceled();
     let stream: MediaStream;
@@ -106,7 +106,7 @@ export async function listenForUtterance(signal: AbortSignal, onReady: () => voi
         if (signal.aborted) throw canceled();
         ctx = new AudioContext();
         const audio = ctx;
-        const next = createUtterance(audio.sampleRate, onStart, pauseMs);
+        const next = createUtterance(audio.sampleRate, onStart, pauseMs, minVoicedMs);
         return await new Promise<Blob>((resolve, reject) => {
             abort = () => reject(canceled());
             signal.addEventListener('abort', abort, {once: true});
