@@ -645,7 +645,7 @@ export function playCallSpeech(
     text: string,
     config: VoiceApiConfig,
     play: (blob: Blob) => { promise: Promise<void>; abort: () => void },
-    options?: { signal?: AbortSignal; preserveWhole?: boolean; streamAudio?: boolean; enabled?: () => boolean; onPlayed?: (clip: Blob) => void; onStart?: (text: string) => void },
+    options?: { prepared?: (text: string) => Promise<Blob | null> | undefined; signal?: AbortSignal; preserveWhole?: boolean; streamAudio?: boolean; enabled?: () => boolean; onPlayed?: (clip: Blob) => void; onStart?: (text: string) => void },
 ): { promise: Promise<Blob[]>; abort: () => void } {
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -701,7 +701,7 @@ export function playCallSpeech(
         signal: controller.signal,
         synthesize: async (unit, signal) => {
             if (options?.enabled && !options.enabled()) { abort(); throw new DOMException("播放已停止", "AbortError"); }
-            return synthesizeSpeech(unit, config, { signal });
+            return options?.prepared?.(unit) ?? synthesizeSpeech(unit, config, { signal });
         },
         play: blob => {
             if (options?.enabled && !options.enabled()) { abort(); throw new DOMException("播放已停止", "AbortError"); }

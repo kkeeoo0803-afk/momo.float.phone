@@ -14,6 +14,11 @@ const array = values => Array.from(values);
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+    const story = "夜色渐深，小路旁的树影轻轻晃动，".repeat(30) + "他们终于回到了家。";
+    const storyParts = array(splitCallSpeech(story));
+    assert.ok(storyParts.length > 3);
+    assert.equal(storyParts.join(""), story);
+    assert.ok(storyParts.every(part => part.length <= 150));
     assert.deepEqual(array(splitCallSpeech('你好。再见！')), ['你好。', '再见！']);
     assert.deepEqual(array(splitCallSpeech('价格 3.14。Dr. Smith is here. Really? Yes!')), ['价格 3.14。', 'Dr. Smith is here.', 'Really?', 'Yes!']);
     assert.deepEqual(array(splitCallSpeech('你好（别在这里。断句）。下一句！')), ['你好（别在这里。断句）。', '下一句！']);

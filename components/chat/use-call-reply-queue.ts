@@ -52,7 +52,13 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active, in
      */
     const submit = useCallback((text: string): ReplySubmitResult => {
         const trimmed = text.trim();
-        if (!trimmed) return "rejected";
+        if (!trimmed || !active) return "rejected";
+        if (callStateRef.current !== "IDLE" && !interrupt) {
+            if (queueRef.current.length >= MAX_PENDING_REPLIES) return "rejected";
+            queueRef.current.push(trimmed);
+            setPending(queueRef.current.length);
+            return "queued";
+        }
         if (callStateRef.current !== "IDLE") {
             queueRef.current = [];
             setPending(0);
@@ -60,7 +66,7 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active, in
         }
         runTurnRef.current(trimmed);
         return "sent";
-    }, [callStateRef]);
+    }, [active, interrupt, callStateRef]);
 
     const clear = useCallback(() => {
         queueRef.current = [];

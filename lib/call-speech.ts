@@ -16,28 +16,30 @@ export function splitCallSpeech(text: string): string[] {
             if (!/\s+[A-Z“"\u4e00-\u9fff]/.test(text.slice(i + 1, i + 5))
                 || /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc)|\b[A-Z]|\b(?:e\.g|i\.e))\.$/i.test(prefix)
                 || text[i - 1] === "." || text[i + 1] === ".") continue;
-        } else if (!/[。！？!?\n]/.test(char)) continue;
-        while (i + 1 < text.length && /[。！？!?\n”’"」』]/.test(text[i + 1])) i++;
+        } else if (!/[。！？!?；;\n]/.test(char)) continue;
+        while (i + 1 < text.length && /[。！？!?；;\n”’"」』]/.test(text[i + 1])) i++;
         const unit = text.slice(start, i + 1).trim();
         if (unit) units.push(unit);
         start = i + 1;
     }
-    let tail = text.slice(start).trim();
-    // A long sentence without a full stop should still reach the listener in
-    // natural breaths. Keep short clauses together, and only use commas when
-    // the current piece is already substantial. This leaves stories intact
-    // while preventing one very long TTS request from becoming one subtitle.
-    while (tail.length > 100) {
-        const window = tail.slice(0, Math.min(150, tail.length));
-        const matches = [...window.matchAll(/[，,、；;]/g)].filter(match => (match.index ?? 0) >= 58);
-        const match = matches.at(-1);
-        if (!match || match.index == null) break;
-        const cut = match.index + 1;
-        units.push(tail.slice(0, cut).trim());
-        tail = tail.slice(cut).trim();
-    }
+    const tail = text.slice(start).trim();
     if (tail) units.push(tail);
-    return units;
+    const result: string[] = [];
+    for (let unit of units) {
+        while (unit.length > 100) {
+            // The scanner above protects structural brackets. Never soft-split
+            // a unit that contains metadata, directions or bracketed content.
+            if (/[\[\]【】<>（）()]/.test(unit)) break;
+            const matches = [...unit.slice(0, 130).matchAll(/[，,、；;]/g)].filter(match => (match.index ?? 0) >= 45);
+            const match = matches.at(-1);
+            if (!match || match.index == null) break;
+            const cut = match.index + 1;
+            result.push(unit.slice(0, cut).trim());
+            unit = unit.slice(cut).trim();
+        }
+        if (unit) result.push(unit);
+    }
+    return result;
 }
 
 type Playback = { promise: Promise<void>; abort: () => void };
@@ -109,7 +111,7 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
                 const boundary = first ? buffer.indexOf(first) + first.length : 0;
                 const next = buffer.slice(boundary).trimStart();
                 const inline = boundary > 0 && (newline < 0 || boundary < newline)
-                    && /[。！？!?.][”’"」』]*$/.test(first) && /^[\p{L}\p{N}“「『]/u.test(next);
+                    && /[。！？!?.；;，,、][”’"」』]*$/.test(first) && /^[\p{L}\p{N}“「『]/u.test(next);
                 if (!inline && newline < 0) return;
                 const end = inline ? boundary : newline + 1;
                 const raw = buffer.slice(0, end);
@@ -121,7 +123,7 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
                 const plain = raw.replace(/\((?:breath|chuckle|laughs|sighs|inhale|exhale|gasps)\)/gi, '');
                 if (/[\[\]【】<>（）()*|｜@`\\{}]/.test(plain) || /^\s*(?:旁白|动作|action|narration)\s*[：:]/i.test(plain)) { held = true; return; }
                 if (/^\s*(?:EN|ZH)\s*[:：]/i.test(raw)) { held = true; return; }
-                const hardBoundary = /[。！？!?.][”’"」』]*\s*$/.test(raw);
+                const hardBoundary = /[。！？!?.；;][”’"」』]*\s*$/.test(raw);
                 const softBoundary = /[，,、；;][”’"」』]*\s*$/.test(raw) && raw.trim().length >= 58;
                 if (!hardBoundary && !softBoundary) { held = true; return; }
                 // Publish only after successful delivery. The caller owns the

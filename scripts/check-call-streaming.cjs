@@ -13,7 +13,7 @@ function parse(text) {const rows=[];for(const line of text.split('\n')) {const m
  const held=[];const safe=createGroupCallPublisher(parse,r=>held.push(r));await safe.push('[P1]: 未闭合[状态]\n[P2]: 你好。下一句');assert.deepEqual(held,[]);
  const split=[];const partial=createGroupCallPublisher(parse,r=>split.push(r));for(const c of '[P1]: 好呀。再聊！\n[P2]: 收到。明白！')await partial.push(c);
  assert.deepEqual(split.map(r=>r.characterId),['P1','P1','P2']);
- for(const file of ['voice','group']) {const s=fs.readFileSync(require.resolve('../components/chat/'+file+'-call-screen.tsx'),'utf8');assert.ok(s.includes('useCallSubtitles'));assert.ok(s.includes('revealedText += '));assert.ok(!s.includes('scrollTop = subtitleScrollRef.current.scrollHeight'));}
+ for(const file of ['voice','group']) {const s=fs.readFileSync(require.resolve('../components/chat/'+file+'-call-screen.tsx'),'utf8');assert.ok(s.includes('useCallSubtitles'));assert.ok(s.includes('let paragraph = 0'));assert.ok(!s.includes('revealedText += '));assert.ok(!s.includes('scrollTop = subtitleScrollRef.current.scrollHeight'));}
  const css=fs.readFileSync(require.resolve('../styles/chat.css'),'utf8');assert.match(css,/touch-action: pan-y; overscroll-behavior-y: contain/);assert.ok(!css.includes('justify-content: flex-end; padding: 20px 24px'));
  const {correctTranscript}=load('call-conversation');
  assert.equal(correctTranscript('晨连军，你在吗？',[{id:'a',name:'陈怜君'}],['a']),'陈怜君，你在吗？');

@@ -7660,3 +7660,12 @@
 @keyframes call-avatar-breathe { 0%,100% { box-shadow: 0 0 0 0 #b9d7ff08; transform: scale(1); } 50% { box-shadow: 0 0 30px 12px #b9d7ff24; transform: scale(1.025); } }
 @keyframes call-subtitle-appear { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .call-voice-modern .gcall-tile-avatar, .call-voice-modern .voicecall-avatar, .call-voice-modern .call-subtitle, .call-voice-modern .gcall-subtitle-bubble { animation: none !important; } }
+
+/* The live subtitle stays central. Older call text is available in history. */
+.call-voice-modern .voicecall-subtitle-mask > .call-subtitle:not(:last-child),
+.call-voice-modern .gcall-subtitle-overlay > .gcall-subtitle-bubble:not(:last-child) { display: none; }
+.call-voice-modern .voicecall-subtitle-mask > .call-subtitle:last-child,
+.call-voice-modern .gcall-subtitle-overlay > .gcall-subtitle-bubble:last-child { margin-block: auto; }
+.call-history-toggle { width: 44px; height: 36px; }
+.call-history-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.call-history-popover-list { overscroll-behavior: contain; }

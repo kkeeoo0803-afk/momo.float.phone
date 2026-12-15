@@ -17,7 +17,7 @@ import { cancelFollowUp } from "@/lib/follow-up-service";
 import { persistCallAudio } from "@/lib/call-audio-storage";
 import { suspendBailoutsForCall } from "@/lib/push-bailout-client";
 import { createSTTSession, type STTSession } from "@/lib/stt-service";
-import { resolveVoiceConfig, playCallSpeech, combineCallAudio, playAudioBlob, playAudioBlobViaMediaElement, setCallAudioSessionActive } from "@/lib/tts-service";
+import { resolveVoiceConfig, synthesizeSpeech, playCallSpeech, combineCallAudio, playAudioBlob, playAudioBlobViaMediaElement, setCallAudioSessionActive } from "@/lib/tts-service";
 import { isBinauralEnabled } from "@/lib/binaural";
 import { takeRouteTag, type BinauralPlace, type CallNearHint } from "@/lib/binaural-rt";
 import { isCallRecordingSupported } from "@/lib/stt-cloud";
@@ -338,6 +338,18 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         setInterimText("");
 
         try {
+            const prepared = new Map<string, Promise<Blob | null>>();
+            const prefetch = (text: string, characterId: string) => {
+                if (prepared.size >= 2 || /[\[\]【】<>（）()*|｜@\x60\\{}]/.test(text)) return;
+                const config = resolveVoiceConfig(characterId);
+                if (!config || config.provider === "Minimax" || isBinauralEnabled()) return;
+                const key = characterId + "\n" + text.trim();
+                if (prepared.has(key)) return;
+                const task = synthesizeSpeech(text.trim(), config, { signal: controller.signal });
+                // Attach rejection handling immediately while the previous clip plays.
+                task.catch(() => {});
+                prepared.set(key, task);
+            };
             let queue = Promise.resolve();
             let failed: unknown;
             const published = new Map<number, string>();
@@ -376,11 +388,12 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 messagesRef.current = [...messagesRef.current, aiMsg];
                 window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
 
-                let revealedText = "";
+                let paragraph = 0;
                 const showSubtitle = (text: string) => {
-                    revealedText += (revealedText && /[A-Za-z.!?]$/.test(revealedText) && /^[A-Za-z]/.test(text) ? " " : "") + text;
-                    setSubtitles(prev => [...prev.filter(sub => sub.id !== aiMsg.id), {
-                        id: aiMsg.id, role: "assistant", text: cleanCallDisplayText(revealedText),
+                    if (controller.signal.aborted || generationRef.current !== controller) return;
+                    const id = paragraph++ === 0 ? aiMsg.id : aiMsg.id + "-" + paragraph;
+                    setSubtitles(prev => [...prev, {
+                        id, role: "assistant", text: cleanCallDisplayText(text),
                         senderName: remarkFor(r.characterId, r.characterName), senderCharacterId: r.characterId,
                     }]);
                 };
@@ -397,6 +410,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                                 preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                                 signal: controller.signal,
                         onStart: showSubtitle,
+                        prepared: text => prepared.get(r.characterId + "\n" + text.trim()),
                         streamAudio: p.streaming && !iosDevice && !isBinauralEnabled(),
                         enabled: () => stateRef.current !== "ENDED",
                             });
@@ -418,6 +432,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                             });
                         }
                     } catch (e) {
+                    if (controller.signal.aborted || generationRef.current !== controller) return;
                     audioAbortRef.current = null;
                     if (stateRef.current !== "ENDED" && !(e instanceof DOMException && e.name === "AbortError")) {
                         console.warn("[GroupCall] TTS failed:", e);
@@ -428,7 +443,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                     }
                 }
                 }
-                setSpeakingCharId(null);
+                if (!controller.signal.aborted && generationRef.current === controller) setSpeakingCharId(null);
             };
             let results: {characterId: string; characterName: string; responseText: string}[];
             try {
@@ -440,8 +455,9 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             callNote:["当前为群通话。日常对话优先自然、简洁、适合一口气说完的短段，并在语义停顿处换行或分段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
+                    prefetch(r.responseText, r.characterId);
                     published.set(index, (published.get(index) || "") + r.responseText);
-                    queue = queue.then(() => { if (!failed) return deliver(r); }).catch(error => { failed = error; });
+                    queue = queue.then(async () => { if (!failed) await deliver(r); prepared.delete(r.characterId + "\n" + r.responseText.trim()); }).catch(error => { failed = error; });
                 } : undefined,
                 });
             } finally { await queue; }
@@ -455,6 +471,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 if (tail) await deliver({...r, responseText: tail});
             }
 
+        if (controller.signal.aborted || generationRef.current !== controller) return;
         if(shouldEnd){hangupRef.current();return;}
             if (stateRef.current !== "ENDED") {
                 // 说完一轮：安排下一次自动搭话
@@ -561,7 +578,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
 
     const handleTextSubmit = useCallback(() => {
         const text = typedText.trim();
-        if (!text || callState !== "IDLE") return;
+        if (!text || callState === "CONNECTING" || callState === "ENDED") return;
         if (sttRef.current) { sttRef.current.abort(); sttRef.current = null; }
         setTypedText("");
         runConversationTurn(text);
@@ -570,8 +587,13 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     // 按住说话（非 iOS）：按下录音，松开转写后回填输入框。群聊无单角色绑定，
     // 识别配置取第一个可用的 OpenAI 兼容语音配置。
     const holdInput = useHoldToTalk({
-        canStart: () => stateRef.current === "IDLE",
+        canStart: () => !["CONNECTING", "ENDED"].includes(stateRef.current),
         onRecordingStart: () => {
+            generationRef.current?.abort();
+            generationRef.current = null;
+            audioAbortRef.current?.();
+            stateRef.current = "USER_SPEAKING";
+            setCallState("USER_SPEAKING");
             setInterimText("");
             if (stateRef.current === "IDLE") setCallState("USER_SPEAKING");
         },
@@ -581,7 +603,6 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         onTranscript: (text) => {
             void runConversationTurn(text);
             setInterimText("");
-            setCallState("IDLE");
         },
         onError: (message) => {
             setSubtitles(prev => [...prev, { id: `stt-err-${Date.now()}`, role: "assistant", text: `⚠️ ${message}` }]);
@@ -709,13 +730,13 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         value={typedText}
                         onChange={e => setTypedText(e.target.value)}
                         className="call-text-input"
-                        placeholder={callState === "IDLE" ? "输入你想说的话..." : "稍等对方说完..."}
-                        disabled={callState !== "IDLE"}
+                        placeholder="输入回复，可随时打断"
+                        disabled={false}
                     />
                     <button
                         type="submit"
                         className="call-text-send-btn"
-                        disabled={!typedText.trim() || callState !== "IDLE"}
+                        disabled={!typedText.trim()}
                         aria-label="发送"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">

@@ -19,7 +19,10 @@ export function CallHistoryPopover({ sessionId, open, onToggle }: CallHistoryPop
 
     useEffect(() => {
         if (!open) return;
-        setMessages(loadChatMessages(sessionId).filter(message => message.role === "user" || message.role === "assistant"));
+        const refresh = () => setMessages(loadChatMessages(sessionId).filter(message => message.role === "user" || message.role === "assistant"));
+        refresh();
+        window.addEventListener("chat-messages-updated", refresh);
+        return () => window.removeEventListener("chat-messages-updated", refresh);
     }, [open, sessionId]);
 
     return (

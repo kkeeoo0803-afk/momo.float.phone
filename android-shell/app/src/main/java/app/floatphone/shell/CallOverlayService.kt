@@ -1177,7 +1177,7 @@ class CallOverlayService : Service() {
             minWidth = 0
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = null
-            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.ic_menu_send), null)
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(R.drawable.call_reply_send), null)
             setOnClickListener { submitReply() }
         }
         // 「按住说话」：浮窗被拖到别处时懒得打字，按住说、松手交给网页转写。
@@ -1189,7 +1189,7 @@ class CallOverlayService : Service() {
             minWidth = 0
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = null
-            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.ic_btn_speak_now), null)
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(R.drawable.call_reply_mic), null)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -1216,13 +1216,13 @@ class CallOverlayService : Service() {
             contentDescription = "收起"
             minWidth = 0
             background = null
-            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(android.R.drawable.arrow_down_float), null)
+            setCompoundDrawablesWithIntrinsicBounds(null, null, lineIcon(R.drawable.call_reply_collapse), null)
             setOnClickListener { removeReplyBar() }
         }
         bar.addView(replyInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(mic, LinearLayout.LayoutParams(dp(40), dp(40)))
-        bar.addView(send, LinearLayout.LayoutParams(dp(58), dp(40)).apply { marginStart = dp(4) })
-        bar.addView(close, LinearLayout.LayoutParams(dp(48), dp(40)))
+        bar.addView(send, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
+        bar.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
         replyBar = bar
         replySend = send
         replyMic = mic
@@ -1346,11 +1346,11 @@ class CallOverlayService : Service() {
         // 按字段上色，别按 child 下标——加/减按钮时下标会错位
         replyMic?.setTextColor(theme.text)
         replyMic?.background = null
-        replyMic?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.text)
-        replySend?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.sendText)
+        replyMic?.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(theme.text)
+        replySend?.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(theme.text)
         replyClose?.setTextColor(theme.muted)
         replyClose?.background = null
-        replyClose?.drawableTintList = android.content.res.ColorStateList.valueOf(theme.muted)
+        replyClose?.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(theme.muted)
     }
 
     /** 配色变了：已弹出的回复条就地重绘（网页侧调完立刻能看到效果）。 */

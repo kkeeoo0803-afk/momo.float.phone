@@ -560,6 +560,18 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         setInterimText("");
 
         try {
+            const prepared = new Map<string, Promise<Blob | null>>();
+            const prefetch = (text: string, characterId: string) => {
+                if (prepared.size >= 2 || /[\[\]【】<>（）()*|｜@\x60\\{}]/.test(text)) return;
+                const config = resolveVoiceConfig(characterId);
+                if (!config || config.provider === "Minimax" || isBinauralEnabled()) return;
+                const key = characterId + "\n" + text.trim();
+                if (prepared.has(key)) return;
+                const task = synthesizeSpeech(text.trim(), config, { signal: turnSignal });
+                // Attach rejection handling immediately while the previous clip plays.
+                task.catch(() => {});
+                prepared.set(key, task);
+            };
             let spokenPrefix = "";
             const deliver = async (responseText: string) => {
                 if (stateRef.current === "ENDED" || turnSignal.aborted || callTurnRef.current?.signal.aborted) return;
@@ -582,11 +594,12 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 5. Add AI subtitle
             // 带上 messageIds 与实际朗读文本：前者让长按菜单能改到真实记录，
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
-            const subtitleId = `ai-${Date.now()}`;
-            let revealedText = "";
+            const subtitleId = `ai-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+            let paragraph = 0;
             const showSubtitle = (text: string) => {
-                revealedText += (revealedText && /[A-Za-z.!?]$/.test(revealedText) && /^[A-Za-z]/.test(text) ? " " : "") + text;
-                setSubtitles(prev => [...prev.filter(s=>s.id!==subtitleId), { id: subtitleId, role: "assistant", text: cleanCallDisplayText(revealedText), messageIds, speechText, spatialRoute: routeTag.points }]);
+                if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
+                const id = paragraph++ === 0 ? subtitleId : subtitleId + "-" + paragraph;
+                setSubtitles(prev => [...prev, { id, role: "assistant", text: cleanCallDisplayText(text), messageIds, speechText: text, spatialRoute: routeTag.points }]);
             };
             if (!resolveVoiceConfig(session.contactId) || !speechText) showSubtitle(displayText);
 
@@ -608,6 +621,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                                 completedClips.push(clip);
                                 cacheAudio(subtitleId, [...completedClips]);
                             },
+                            prepared: text => prepared.get(session.contactId + "\n" + text.trim()),
                             streamAudio: streamOnline && !iosDevice && !isBinauralEnabled(),
                             preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                             enabled: () => stateRef.current !== "ENDED",
@@ -666,9 +680,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             }, {
                 onCallSentence: streamOnline && turnLanguages.output !== "en" ? text => {
                     if (stateRef.current === "ENDED" || turnSignal.aborted || failed) return;
+                    prefetch(text, session.contactId);
                     queue = queue.then(async () => {
                         if (failed || turnSignal.aborted || stateRef.current === "ENDED") return;
                         await deliver(text);
+                        prepared.delete(session.contactId + "\n" + text.trim());
                         spokenPrefix += text;
                     }).catch(error => { failed = error; });
                 } : undefined,
@@ -684,6 +700,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             const remainingText = prefix ? fullText.slice(prefix.length).trim() : aiResponseText;
             if (remainingText.trim()) await deliver(remainingText);
 
+        if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
         if (closing.finish(aiResponseText)) { hangupRef.current(); return; }
         if (stateRef.current !== "ENDED") {
                 emptyAutoTurnsRef.current = 0;
@@ -946,7 +963,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     const handleTextSubmit = useCallback(() => {
         const text = typedText.trim();
-        if (!text || callState !== "IDLE") return;
+        if (!text || callState === "CONNECTING" || callState === "ENDED") return;
         { const stt = sttRef.current; sttRef.current = null; stt?.abort(); }
         setTypedText("");
         runConversationTurn(text);
@@ -1455,13 +1472,13 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                                 value={typedText}
                                 onChange={e => setTypedText(e.target.value)}
                                 className="call-text-input"
-                                placeholder={callState === "IDLE" ? "输入你想说的话..." : "稍等对方说完..."}
-                                disabled={callState !== "IDLE"}
+                                placeholder="输入回复，可随时打断"
+                                disabled={false}
                             />
                             <button
                                 type="submit"
                                 className="call-text-send-btn"
-                                disabled={!typedText.trim() || callState !== "IDLE"}
+                                disabled={!typedText.trim()}
                                 aria-label="发送"
                             >
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
