@@ -53,17 +53,16 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active, in
     const submit = useCallback((text: string): ReplySubmitResult => {
         const trimmed = text.trim();
         if (!trimmed || !active) return "rejected";
-        if (callStateRef.current !== "IDLE" && !interrupt) {
+        const state = callStateRef.current;
+        if (state === "ENDED") return "rejected";
+        const canInterrupt = !!interrupt && (state === "PROCESSING" || state === "AI_SPEAKING");
+        if (state !== "IDLE" && !canInterrupt) {
             if (queueRef.current.length >= MAX_PENDING_REPLIES) return "rejected";
             queueRef.current.push(trimmed);
             setPending(queueRef.current.length);
             return "queued";
         }
-        if (callStateRef.current !== "IDLE") {
-            queueRef.current = [];
-            setPending(0);
-            interrupt?.();
-        }
+        if (canInterrupt) interrupt?.();
         runTurnRef.current(trimmed);
         return "sent";
     }, [active, interrupt, callStateRef]);
