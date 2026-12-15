@@ -5172,6 +5172,58 @@
   display: flex;
 }
 
+/* ── Voice call history entry ── */
+.call-history-toggle {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 92px);
+  left: 50%;
+  z-index: 24;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  color: rgba(244, 247, 255, 0.78);
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.call-history-toggle:hover,
+.call-history-toggle:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.20);
+  outline: none;
+}
+.call-history-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.call-history-popover {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 118px);
+  left: 18px;
+  right: 18px;
+  z-index: 23;
+  max-height: min(46vh, 380px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  color: rgba(248, 250, 255, 0.94);
+  background: rgba(20, 30, 54, 0.88);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(18px);
+}
+.call-history-popover-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px 9px; font-size: 12px; font-weight: 650; border-bottom: 1px solid rgba(255,255,255,0.10); }
+.call-history-popover-head button { width: 24px; height: 24px; padding: 0; border: 0; color: inherit; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+.call-history-popover-list { min-height: 0; overflow-y: auto; padding: 9px 12px 12px; }
+.call-history-entry { padding: 8px 10px; margin-bottom: 7px; border-radius: 12px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255,255,255,0.08); }
+.call-history-entry[data-role="user"] { background: rgba(255,255,255,0.13); }
+.call-history-role { margin-bottom: 2px; color: rgba(210, 224, 255, 0.68); font-size: 10px; }
+.call-history-empty { padding: 24px 8px; color: rgba(255,255,255,0.58); text-align: center; font-size: 12px; }
+
 /* ── Voice call subtitle mask ── */
 .voicecall-subtitle-mask {
   mask-image: none;
@@ -7588,10 +7640,10 @@
 .call-voice-modern .gcall-tile-name { font-size: 13px; color: #edf4ff; }
 .call-voice-modern .gcall-tile[data-speaking] .gcall-tile-avatar, .call-voice-modern .voicecall-avatar[data-speaking] { border-color: #b8d6f9a0; animation: call-avatar-breathe 2.2s ease-in-out infinite; }
 .call-voice-modern .gcall-subtitle-overlay, .call-voice-modern .voicecall-subtitle-mask {
-  flex: 1 1 0%; min-height: 0; max-height: 56%; margin-top: auto;
-  justify-content: flex-start; padding: 14px 22px; overflow-y: auto; overflow-x: hidden;
-  touch-action: pan-y; overscroll-behavior-y: contain; overflow-anchor: none;
-  mask-image: none; -webkit-mask-image: none;
+  position: absolute; top: 50%; left: 0; right: 0; height: 34%; min-height: 0; max-height: none;
+  margin: 0; transform: translateY(-50%); justify-content: flex-start; padding: 14px 22px;
+  overflow-y: auto; overflow-x: hidden; touch-action: pan-y; overscroll-behavior-y: contain;
+  overflow-anchor: none; mask-image: none; -webkit-mask-image: none;
 }
 .call-voice-modern .voicecall-subtitle-mask[data-text-input] { padding-bottom: 64px; }
 .call-voice-modern .gcall-subtitle-overlay > *, .call-voice-modern .voicecall-subtitle-mask > * { flex-shrink: 0; }
