@@ -6120,7 +6120,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                         memberIndices: indices,
                     });
                 }
-                return;
+                continue;
             }
             segments.forEach((seg, segIdx) => {
                 for (const k of seg) memberSet.add(k);
