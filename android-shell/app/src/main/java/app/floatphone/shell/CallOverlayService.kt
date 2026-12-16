@@ -213,12 +213,12 @@ class CallOverlayService : Service() {
         /** 旧版遗留的纯主题键存储位（1.0.5 及以前），读取时兜底用 */
         private const val PREF_THEME_LEGACY = "overlay_theme_key"
 
-        private const val MIN_W_DP = 202
-        private const val MIN_H_DP = 96
+        private const val MIN_W_DP = 144
+        private const val MIN_H_DP = 64
         private const val MAX_W_DP = 320
         private const val MAX_H_DP = 460
-        private const val DEFAULT_W_DP = 256
-        private const val DEFAULT_H_DP = 96
+        private const val DEFAULT_W_DP = 176
+        private const val DEFAULT_H_DP = 64
         private const val EDGE_DP = 14
 
         @Volatile
@@ -840,8 +840,8 @@ class CallOverlayService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val savedW = prefs.getInt("w", 0)
-        val savedH = prefs.getInt("compact_h", 0)
+        val savedW = prefs.getInt("compact_v2_w", 0)
+        val savedH = prefs.getInt("compact_v2_h", 0)
         val savedX = prefs.getInt("x", -1)
         val savedY = prefs.getInt("y", -1)
         widthPx = if (savedW > 0) savedW else dp(DEFAULT_W_DP)
@@ -854,7 +854,7 @@ class CallOverlayService : Service() {
     private fun saveGeometry() {
         runCatching {
             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt("w", widthPx).putInt("compact_h", heightPx)
+                .putInt("compact_v2_w", widthPx).putInt("compact_v2_h", heightPx)
                 .putInt("x", posX).putInt("y", posY)
                 .apply()
         }
@@ -981,7 +981,7 @@ class CallOverlayService : Service() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF444444.toInt()) }
             clipToOutline = true
         }
-        layout.addView(bgImage, FrameLayout.LayoutParams(dp(72), dp(72)).apply { topMargin = dp(12); leftMargin = dp(12) })
+        layout.addView(bgImage, FrameLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(8); leftMargin = dp(8) })
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)
@@ -994,7 +994,7 @@ class CallOverlayService : Service() {
         }
         bubble = TextView(this).apply {
             text = caption.ifBlank { "通话中…" }
-            setTextColor(Color.WHITE); textSize = 13f
+            setTextColor(Color.WHITE); textSize = 11f
             setPadding(dp(9), dp(8), dp(9), dp(8))
             gravity = Gravity.TOP or Gravity.START
             includeFontPadding = false
@@ -1004,8 +1004,8 @@ class CallOverlayService : Service() {
         }
         metaView?.setShadowLayer(3f, 0f, 1f, Color.BLACK)
         metaView?.gravity = Gravity.CENTER
-        info.addView(bubble, LinearLayout.LayoutParams(-1, dp(72)))
-        layout.addView(info, FrameLayout.LayoutParams(-1, dp(72)).apply { leftMargin = dp(96); topMargin = dp(12); rightMargin = dp(12) })
+        info.addView(bubble, LinearLayout.LayoutParams(-1, dp(48)))
+        layout.addView(info, FrameLayout.LayoutParams(-1, dp(48)).apply { leftMargin = dp(64); topMargin = dp(8); rightMargin = dp(8) })
 
         // 左上角「待发 N」角标。
         // 之前只有网页小窗有，切到原生浮窗后从回复条发的消息在排队时毫无提示，

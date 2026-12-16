@@ -7813,3 +7813,17 @@
 .mini-call-card small { display: none; }
 .mini-call-card .mini-call-face, .mini-call-card .mini-call-lines { grid-row: 1; height: 72px; box-sizing: border-box; }
 .mini-call-card .mini-call-lines { width: 100%; min-width: 0; }
+
+/* Anchor controls independently of the conditional microphone status. */
+.voice-private .voice-call-actions { margin-top: auto; }
+.voice-private .voice-solo > [role=status] + .voice-call-actions,
+.voice-private .voicecall-text-input-panel + .voice-call-actions { margin-top: 0; }
+.voice-private .voicecall-text-input-panel { margin-top: auto; flex-shrink: 0; }
+.voice-call-aa { font-size: 24px; font-weight: 500; line-height: 1; }
+.voice-call-action-end .voice-call-control svg { stroke: none; }
+.mini-call-card { grid-template-columns: 48px minmax(0,1fr); grid-template-rows: 48px; gap: 8px; padding: 8px; }
+.mini-call-card .mini-call-face, .mini-call-card .mini-call-lines { height: 48px; }
+.mini-call-card .mini-call-face { width: 48px; }
+.mini-call-card .mini-call-lines { padding: 5px 7px; border-radius: 12px; font-size: 11px; }
+
+.voice-private .call-volume { top: max(14px, env(safe-area-inset-top, 0px)); left: auto; right: 14px; flex-direction: row-reverse; }
