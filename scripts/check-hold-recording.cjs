@@ -33,7 +33,7 @@ env.MediaRecorder = class {
 const capture = load('lib/hold-recording.ts');
 const slot = {sttConfigId:'chosen'};
 const settings = {loadBindingConfig: () => ({}), resolveBinding:()=>slot, loadVoiceConfigs:()=>['unused','chosen'].map(id=>({id,provider:'OpenAI',apiKey:'fake',baseUrl:`https://${id}.invalid`}))};
-const stt = load('lib/stt-cloud.ts', {'./settings-storage':settings,'./hold-recording':capture});
+const stt = load('lib/stt-cloud.ts', {'./settings-storage':settings,'./hold-recording':capture,'@/lib/stt-corrections':{correctRecognition:text=>text},'./stt-remote':{transcribeVoiceDetail:async()=>{throw new Error('Unexpected VPS request in explicit binding test');}}});
 const react = { useCallback: fn=>fn, useRef: current=>({current}), useState: init=>[init,()=>{}], useEffect: fn=>{ cleanup = fn(); } };
 const {useHoldToTalk} = load('components/chat/use-hold-to-talk.ts', {react,'@/lib/hold-recording':capture,'@/lib/stt-cloud':stt});
 const press = useHoldToTalk({canStart:()=>true,onTranscript:text=>{transcript=text;}});
