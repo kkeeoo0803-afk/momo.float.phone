@@ -997,7 +997,7 @@ function useAndroidCaretKeyboardLift() {
 
     const handleFocusIn = (event: FocusEvent) => {
       const target = event.target;
-      if (!isKeyboardEditableElement(target) || target.closest(".facing-room")) return;
+      if (!isKeyboardEditableElement(target) || target.closest(".facing-room, [data-local-keyboard-viewport]")) return;
       focusedElement = target;
       requestUpdate();
     };

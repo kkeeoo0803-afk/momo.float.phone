@@ -1,4 +1,5 @@
 import { createGroupCallPublisher } from "./call-group-stream";
+import { sharedCalendar, calendarDate, calendarStream, splitCalendarReply } from "./memory-calendar";
 import { groupListeningRoomPrompt, CHARACTER_LISTENING_INVITE_PROTOCOL } from "./listen-together";
 import { MUSIC_LISTENING_INSTRUCTION } from "./music-listening";
 // lib/group-chat-engine.ts
@@ -299,7 +300,7 @@ async function buildGroupChatPromptMessages(
     session: ChatSession,
     history: ChatMessage[],
     options?: GroupChatPromptBuildOptions,
-): Promise<{ llmMessages: LLMMessage[]; config: ApiConfig; preset: PresetConfig | null; regexes: RegexConfig[]; nameToId: Map<string, string>; memberNames: string[]; enabledTools: import("./tool-storage").EnabledTool[]; userName: string; appTags: string[] }> {
+): Promise<{ llmMessages: LLMMessage[]; config: ApiConfig; preset: PresetConfig | null; regexes: RegexConfig[]; calendar?: ReturnType<typeof sharedCalendar>; calendarInput?: ChatMessage; nameToId: Map<string, string>; memberNames: string[]; enabledTools: import("./tool-storage").EnabledTool[]; userName: string; appTags: string[] }> {
     session = loadChatSessions().find(item => item.id === session.id) ?? session;
     const chars = loadCharacters();
     const charMap = new Map(chars.map(c => [c.id, c]));
@@ -546,7 +547,12 @@ async function buildGroupChatPromptMessages(
     appendEmptyGenerateGuardMessage(llmMessages, config, history);
 
     if (options?.callNote) llmMessages.push({ role: "system", content: options.callNote });
-    return { llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags: activeAppTags };
+    const calendarInput = !options?.callNote && !isOfflineMode && !promptProfile && !session.isSpectator && activeAppTags.includes("group_chat")
+        ? [...history].reverse().find(m=>m.role==="user" && m.sessionId===session.id) : undefined;
+    const calendar = calendarInput ? sharedCalendar(members.map(m=>m.character), userIdentity?.id, "group",
+        calendarInput.content, calendarDate(calendarInput.createdAt)) : undefined;
+    if(calendar?.prompt) llmMessages.push({role:"system",content:calendar.prompt,_debugMeta:{marker:"calendar_write"}});
+    return { calendar, calendarInput, llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags: activeAppTags };
 }
 
 function nativeGroupToolCallToTextCall(call: LlmToolCall, bundle: NativeChatToolBundle): ToolCall {
@@ -839,7 +845,7 @@ export async function generateGroupChatCompletion(
     callbacks?: ChatCompletionCallbacks,
     options?: GroupChatPromptBuildOptions & { signal?: AbortSignal; skipMemorySummarization?: boolean; onCallSentence?: (result: {characterId: string; characterName: string; responseText: string}, index: number) => void },
 ): Promise<{ characterId: string; characterName: string; responseText: string }[]> {
-    const { llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags } = await buildGroupChatPromptMessages(session, history, {
+    const { calendar, calendarInput, llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags } = await buildGroupChatPromptMessages(session, history, {
         appTags: options?.appTags,
         disableTools: options?.disableTools,
         promptProfile: options?.promptProfile,
@@ -847,6 +853,7 @@ export async function generateGroupChatCompletion(
         callModel: options?.callModel,
         callNote: options?.callNote,
     });
+    if(calendar?.prompt && callbacks?.onStreamDelta) callbacks={...callbacks,onStreamDelta:calendarStream(callbacks.onStreamDelta)};
     const chars = loadCharacters();
     const participantIds = session.participantIds || [];
     const early = !!options?.onCallSentence && enabledTools.length === 0 && !preset?.online_thinking_enabled
@@ -949,7 +956,7 @@ export async function generateGroupChatCompletion(
         // Push text to UI immediately before tool execution (parse per-character for proper avatar/name)
         if (callbacks?.onTextPart) {
             throwIfAborted(options?.signal);
-            const intermediateResults = parseGroupChatResponse(filteredOutput, nameToId);
+            const intermediateResults = parseGroupChatResponse(splitCalendarReply(filteredOutput).text, nameToId);
             const responseRoundId = createResponseRoundId();
             const editableResponseText = buildEditableGroupRoundText(intermediateResults);
             for (const r of intermediateResults) {
@@ -1112,7 +1119,10 @@ export async function generateGroupChatCompletion(
 
     // Parse final output into per-character results
     throwIfAborted(options?.signal);
-    const parsed = parseGroupChatResponse(finalRawOutput, nameToId);
+    const result = splitCalendarReply(finalRawOutput);
+    const parsed = parseGroupChatResponse(result.text, nameToId);
+    if(parsed.length && calendarInput && calendar?.prompt && result.actions.length)
+        void calendar.write(calendarInput.id,result.actions).catch(console.warn);
 
     const finalResults: typeof parsed = [];
     for (const r of parsed) {

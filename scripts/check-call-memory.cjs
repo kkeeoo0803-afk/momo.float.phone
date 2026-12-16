@@ -59,6 +59,7 @@ const memory = {
     resetEventCounter: noop, incrementCoreMemoryCounter: noop,
 };
 const assembler = load('short-term-assembler', {
+    './memory-speaker': load('memory-speaker', {'./kv-db':kv}),
     './native-timeline-key': keys, './kv-db': kv, './memory-source-deletions': deletions,
     './short-term-memory-records': load('short-term-memory-records', {'./native-timeline-key':keys, './memory-source-deletions':deletions, './kv-db':kv}),
     './chat-storage': storage, './memory-storage':memory,

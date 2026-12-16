@@ -345,3 +345,6 @@
   line-height: 1.55;
   opacity: 0.62;
 }
+.facing-custom-cg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.facing-custom-cg-grid button { display: grid; gap: 5px; min-width: 0; white-space: normal; }
+.facing-custom-cg-grid img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }

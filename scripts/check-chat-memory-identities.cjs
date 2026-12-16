@@ -53,6 +53,7 @@ async function main() {
         { id: "c", sessionId: "alt-chat", role: "user", senderName: "旧昵称", content: "改名前的约定", createdAt: "2026-01-03" },
     ];
     const assembler = load("lib/short-term-assembler.ts", {
+        "./memory-speaker": load("lib/memory-speaker.ts", {"./kv-db": {kvGet: () => null}}),
         "./native-timeline-key": keys,
         "./short-term-memory-records": records,
         "./chat-storage": {

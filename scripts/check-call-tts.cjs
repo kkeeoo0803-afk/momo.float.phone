@@ -58,6 +58,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
  assert.equal(nextCallDelay('好。[NEXT:7][内心][NEXT:1][/内心]'),7);
  for(const value of ['[NEXT:WAIT]','[NEXT:abc]',''])assert.equal(nextCallDelay(value),0);
  assert.equal(splitCallResponse('好。[NEXT:7]').text,'好。');
+ assert.equal(splitCallResponse('好。[内心]想念[NEXT:1][/内心]').thought,'想念');
  const {callDeadline}=load('lib/call-auto-chat.ts',{},store);
  const cfg={enabled:true,minSeconds:5,maxSeconds:60};
  assert.equal(callDeadline(cfg,100,1),60001);assert.equal(callDeadline(cfg,7,1),7001);assert.equal(callDeadline(cfg,0,1),0);

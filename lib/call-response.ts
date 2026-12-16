@@ -6,11 +6,15 @@ export const CALL_MEMORY_NOTE = "每轮在最后一句台词末尾附加 [NEXT:1
 export function splitCallResponse(raw: string) {
     const thoughts: string[] = [];
     const publicText = raw.replace(/[【\[]\s*内心(?:独白)?\s*[】\]]([\s\S]*?)(?:[【\[]\s*\/\s*内心(?:独白)?\s*[】\]]|$)/g, (_, body: string) => {
-        if (body.trim()) thoughts.push(body.trim());
+        const thought = stripSchedule(body);
+        if (thought) thoughts.push(thought);
         return "";
     });
-    const text = publicText.replace(/\[NEXT\b[^\]\n]*(?:\]|$)/gim, '');
-    return { text: text.trim(), thought: thoughts.join("\n") };
+    return { text: stripSchedule(publicText), thought: thoughts.join("\n") };
+}
+
+function stripSchedule(text: string) {
+    return text.replace(/\[NEXT\b[^\]\n]*(?:\]|$)/gim, '').trim();
 }
 
 export function parseCallResponse(raw: string, previousState: Parameters<typeof parseAIResponse>[1]) {
