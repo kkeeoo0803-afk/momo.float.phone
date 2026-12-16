@@ -16,7 +16,7 @@ import { ChatSession, ChatMessage, loadChatContacts, loadChatMessages, pushChatM
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
+import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult, ChatEngineError } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -26,7 +26,7 @@ import { suspendBailoutsForCall } from "@/lib/push-bailout-client";
 import { createSTTSession, type STTSession } from "@/lib/stt-service";
 import { resolveVoiceConfig, synthesizeSpeech, playCallSpeech, combineCallAudio, playCallAudioClips, playAudioBlob, playAudioBlobViaMediaElement, setCallAudioSessionActive } from "@/lib/tts-service";
 import { takeRouteTag, type BinauralPlace, type CallNearHint } from "@/lib/binaural-rt";
-import { transcribeBoundRecording } from "@/lib/stt-cloud";
+import { transcribeBoundRecordingDetail } from "@/lib/stt-cloud";
 import { listenForUtterance } from "@/lib/call-listener";
 import { suspendKeepAliveForCall, resumeKeepAliveAfterCall } from "@/lib/use-weixin-bridge";
 import { BilingualTextBlock } from "./message-bubble";
@@ -501,32 +501,34 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     // ── 自动搭话：安排下一次主动开口 ──────────────────
     //
+    const lastSchedule = useRef({ at: 0, delay: 0 });
     const scheduleNextAutoChat = useCallback((delay = 0) => {
-        autoChatDeadlineRef.current = callDeadline(autoChatConfigRef.current, delay);
+        lastSchedule.current = { at: Date.now(), delay };
+        autoChatDeadlineRef.current = callDeadline(autoChatConfigRef.current, delay, lastSchedule.current.at);
     }, []);
 
     // ── Full conversation turn ──────────────────────
 
     const displayName = session.alias?.trim() || (!session.chatAccountId ? loadChatContacts().find(c => c.id === session.contactId || c.characterId === character.id)?.nickname?.trim() : "") || character.name;
 
-    const runConversationTurn = useCallback(async (userText?: string) => {
+    const runConversationTurn = useCallback(async (userText?: string, voiceHint = "", opening = false) => {
         if (stateRef.current === "ENDED") return;
         if (turnAbortRef.current && !turnAbortRef.current.signal.aborted) return;
         if (userText !== undefined) {
             userText = prepareCallTranscript(userText, [session.contactId, character.id], prefsRef.current.enhance, session.chatAccountId);
-            if (!userText) return;
+            if (!userText && !voiceHint) return;
         }
         const turnController = new AbortController();
         turnAbortRef.current = turnController;
         const callSignal = callTurnRef.current?.signal;
         const turnSignal = callSignal ? AbortSignal.any([callSignal, turnController.signal]) : turnController.signal;
     turnNumber.current++;
-    const closing = closingTurn(userText, !userText && autoChatConfigRef.current.maxTurns > 0 && autoTurnsRef.current >= autoChatConfigRef.current.maxTurns, prefsRef.current.proactive);
+    const closing = closingTurn(userText, !userText && !voiceHint && autoChatConfigRef.current.maxTurns > 0 && autoTurnsRef.current >= autoChatConfigRef.current.maxTurns, prefsRef.current.proactive);
         captureRef.current?.abort();
         const streamOnline = streamingRef.current;
         const turnLanguages = { ...languagesRef.current };
         // 用户开口：自动搭话重新计数（上限按「你开口后」重新算）
-        if (userText) {
+        if (userText || voiceHint) {
             autoTurnsRef.current = 0;
             emptyAutoTurnsRef.current = 0;
             autoChatDeadlineRef.current = 0;
@@ -669,8 +671,9 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             aiResponseText = flattenCompletionResult(await generateChatCompletion({ ...session, streamOnline }, messagesRef.current, {
                 appTags: ["chat", "voice"],
                 ephemeralSystemNote: [
+                    voiceHint,
                     '当前正在语音通话。一行只说一句完整的口语，每句用句末标点结尾并换行。长回复逐句发送，不要挤成一段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
-                    CALL_MEMORY_NOTE,
+                    opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,
                     callLanguageNote(turnLanguages.output),
                     closing.note,
                 ].filter(Boolean).join('\n'),
@@ -727,6 +730,13 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             if (turnAbortRef.current === turnController) turnAbortRef.current = null;
         }
     }, [session, iosDevice, processAIResponse, playCallAudio, scheduleNextAutoChat]);
+    const openedRef = useRef(false);
+    useEffect(() => {
+        if (initiator !== 'user' || openedRef.current || callState !== 'IDLE' || stateRef.current !== 'IDLE') return;
+        openedRef.current = true;
+        void runConversationTurn(undefined, '', true);
+    }, [callState, initiator, runConversationTurn]);
+
 
     // ── 安卓壳原生浮窗 ──────────────────────────────
     //
@@ -929,11 +939,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     }, prefsRef.current.pauseMs);
                     if (!current()) return;
                     setMicStatus("正在识别…");
-                    const text = await transcribeBoundRecording(blob, signal, session.contactId, "chat", language);
+                    const result = await transcribeBoundRecordingDetail(blob, signal, session.contactId, "chat", language);
                     if (!current()) return;
-                    if (!text.trim()) { reset(); continue; }
+                    if (!result.text.trim() && !result.voiceHint) { reset(); continue; }
                     setMicStatus("");
-                    void runTurnRef.current(text.trim());
+                    void runTurnRef.current(result.text.trim(), result.voiceHint);
                     return;
                 } catch (error) {
                     if (!current()) return;
@@ -975,7 +985,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const replyQueue = useCallReplyQueue({
         callState,
         callStateRef: stateRef,
-        runTurn: (text) => { void runConversationTurn(text); },
+        runTurn: (text, hint) => { void runConversationTurn(text, hint); },
         active: callState !== "CONNECTING" && callState !== "ENDED",
     });
     const handleTextSubmit = useCallback(() => {
@@ -1156,7 +1166,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         caption,
         captionId: latestLine?.id,
         active: callState !== "CONNECTING" && callState !== "ENDED",
-        label: "语音通话",
+        label: "",
         name: displayName,
         characterId: character.id,
         avatar: overlayAvatar,
@@ -1254,11 +1264,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 activeCaption={caption}
                 captionId={latestLine?.id}
                 title={displayName}
-                meta={[callState === "ENDED" ? "通话已结束" : "语音通话", formatTime(callDuration)]}
+                meta={[formatTime(callDuration)]}
                 ariaLabel={`返回与${displayName}的语音通话`}
                 onRestore={onRestore}
                 // 长按小窗就地回复，不必先跳回通话界面
-                onReply={(text) => replyQueue.submit(text) !== "rejected"}
+                onReply={(text, hint) => replyQueue.submit(text, hint) !== "rejected"}
                 pendingCount={replyQueue.pending}
             />
         );
@@ -1322,7 +1332,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 </button>
             )}
 
-            {showSettings && <CallSettingsPanel value={preferences} onChange={updatePreferences} auto={autoChatConfig} onAuto={value=>{ const next=saveCallAutoChatConfig(value); autoChatConfigRef.current=next; setAutoChatConfig(next); autoTurnsRef.current=0; autoChatDeadlineRef.current=0; }} close={()=>setShowSettings(false)}/>}
+            {showSettings && <CallSettingsPanel value={preferences} onChange={updatePreferences} auto={autoChatConfig} onAuto={value=>{ const next=saveCallAutoChatConfig(value); autoChatConfigRef.current=next; setAutoChatConfig(next); if (autoChatDeadlineRef.current) autoChatDeadlineRef.current = callDeadline(next, lastSchedule.current.delay, lastSchedule.current.at); }} close={()=>setShowSettings(false)}/>}
             <button className="call-settings-open" onClick={()=>setShowSettings(true)} aria-label="通话设置">⚙</button>
 
             {/* Content wrapper — force white text so themes don't override call UI */}
@@ -1404,8 +1414,14 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                             对方说完就发 · 还有 {replyQueue.pending} 条
                         </div>
                     )}
-                    {subtitles.map((sub, index) => {
-                        if (sub.role === "assistant" && !preferences.subtitles) return null;
+                    {!preferences.subtitles && (
+                    <div role="status" style={{ padding: "8px 12px", textAlign: "center", fontSize: 13, color: "#fff", background: "#ffffff18", borderRadius: 12 }}>
+                        角色字幕已关闭，通话记录不会因此删除。
+                        <button type="button" style={{ marginLeft: 8, textDecoration: "underline" }} onClick={() => updatePreferences({ ...prefsRef.current, subtitles: true })}>显示角色字幕</button>
+                    </div>
+                )}
+                {subtitles.map((sub, index) => {
+                        if (sub.role === "user" || !preferences.subtitles) return null;
                         const isAssistant = sub.role === "assistant";
                         // 「重新生成」只给最后一条角色字幕：它要删掉这句及之后的记录重说，
                         // 对中间句开放会把用户后面说的话一起级联删掉。

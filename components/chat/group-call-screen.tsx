@@ -7,7 +7,7 @@ import { routeSection, revealCallLines } from "@/lib/call-speech";
 import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { listenForUtterance } from "@/lib/call-listener";
-import { transcribeBoundRecording } from "@/lib/stt-cloud";
+import { transcribeBoundRecordingDetail } from "@/lib/stt-cloud";
 import { closingTurn, stripHangup, emotionLimiter } from "@/lib/call-conversation";
 import { loadCallPreferences, saveCallPreferences, prepareCallTranscript, callApiOverride, type CallPreferences } from "@/lib/call-preferences";
 import { callLanguageNote } from "@/lib/call-languages";
@@ -17,7 +17,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { ChatSession, ChatMessage, loadChatSessions, loadChatContacts, loadChatMessages, pushChatMessage, updateChatMessage, getLatestCharacterStateValues, resolveChatUserAvatar } from "@/lib/chat-storage";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import { generateGroupChatCompletion } from "@/lib/group-chat-engine";
-import { CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
+import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
 import { persistCallAudio } from "@/lib/call-audio-storage";
@@ -264,7 +264,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     };
 
     const runTurnRef=useRef(runConversationTurnPlaceholder);
-    function runConversationTurnPlaceholder(_text?:string) { /* updated below before effects */ }
+    function runConversationTurnPlaceholder(_text?:string, _hint?:string) { /* updated below before effects */ }
     const voiceReady=!minimized && !isMuted && inputMode==="voice";
     const listenTurn=callState==="IDLE" || callState==="USER_SPEAKING";
     useEffect(()=>{
@@ -276,11 +276,11 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 const language=prefsRef.current.languages.input;
                 const blob=await listenForUtterance(controller.signal,()=>{},()=>{if(current()){stateRef.current="USER_SPEAKING";setCallState("USER_SPEAKING");}},prefsRef.current.pauseMs);
                 if(!current())return;
-                const text=await transcribeBoundRecording(blob,controller.signal,undefined,"group_chat",language);
+                const result=await transcribeBoundRecordingDetail(blob,controller.signal,undefined,"group_chat",language);
                 if(!current())return;
-                const cleaned=prepareCallTranscript(text,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
-                if(!cleaned){stateRef.current="IDLE";setCallState("IDLE");continue;}
-                void runTurnRef.current(cleaned);return;
+                const cleaned=prepareCallTranscript(result.text,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
+                if(!cleaned && !result.voiceHint){stateRef.current="IDLE";setCallState("IDLE");continue;}
+                void runTurnRef.current(cleaned,result.voiceHint);return;
             } catch(error) {
                 if(!current())return;
                 stateRef.current="IDLE";setCallState("IDLE");
@@ -305,18 +305,18 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     };
 
     // ── Conversation turn ────────────────────────────
-    const runConversationTurn = useCallback(async (userText?: string) => {
+    const runConversationTurn = useCallback(async (userText?: string, voiceHint = "", opening = false) => {
         if(stateRef.current==="ENDED") return;
         if (generationRef.current) return;
         if(userText !== undefined) {
             userText=prepareCallTranscript(userText,characters.map(c=>c.id), prefsRef.current.enhance, session.chatAccountId);
-            if(!userText){stateRef.current="IDLE";setCallState("IDLE");return;}
+            if(!userText && !voiceHint){stateRef.current="IDLE";setCallState("IDLE");return;}
             autoCount.current=0;
         }
         captureRef.current?.abort();
         const controller=new AbortController();generationRef.current=controller;
         const p=prefsRef.current; turnNumber.current++;
-        const closing=closingTurn(userText,!userText && autoConfig.current.maxTurns>0 && autoCount.current>=autoConfig.current.maxTurns,p.proactive);
+        const closing=closingTurn(userText,!userText && !voiceHint && autoConfig.current.maxTurns>0 && autoCount.current>=autoConfig.current.maxTurns,p.proactive);
         let shouldEnd=false;
         if (userText) {
             // 用户开口：自动搭话重新计数（上限按「你开口后」重新算）
@@ -451,7 +451,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 disableTools: true,
             signal:controller.signal,
             ...callApiOverride(p),
-            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),CALL_MEMORY_NOTE,closing.note].filter(Boolean).join("\n"),
+            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,voiceHint,closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
                     const speakableText = splitCallResponse(r.responseText).text;
@@ -497,6 +497,13 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     }, [isVideo, session, playCallAudio]);
 
     // ── Auto-listen ──────────────────────────────────
+
+    const openedRef = useRef(false);
+    useEffect(() => {
+        if (initiator !== 'user' || openedRef.current || callState !== 'IDLE' || stateRef.current !== 'IDLE') return;
+        openedRef.current = true;
+        void runConversationTurn(undefined, '', true);
+    }, [callState, initiator, runConversationTurn]);
     runTurnRef.current=runConversationTurn;
 
     const startListening = useCallback(() => {
@@ -585,7 +592,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const replyQueue = useCallReplyQueue({
         callState,
         callStateRef: stateRef,
-        runTurn: (text) => { void runConversationTurn(text); },
+        runTurn: (text, hint) => { void runConversationTurn(text, hint); },
         active: callState !== "CONNECTING" && callState !== "ENDED",
     });
     const handleTextSubmit = useCallback(() => {
@@ -615,8 +622,9 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 setCallState("PROCESSING");
             }
         },
-        onTranscript: (text) => {
-            void runConversationTurn(text);
+        callAudio: true,
+        onTranscript: (text, _audio, hint) => {
+            void runConversationTurn(text, hint);
             setInterimText("");
         },
         onError: (message) => {
@@ -941,7 +949,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 ariaLabel={`返回群${callTypeLabel}`}
                 onRestore={onRestore}
                 // 长按小窗就地回复，不必先跳回通话界面
-                onReply={(text) => replyQueue.submit(text) !== "rejected"}
+                onReply={(text, hint) => replyQueue.submit(text, hint) !== "rejected"}
                 pendingCount={replyQueue.pending}
             />
         );

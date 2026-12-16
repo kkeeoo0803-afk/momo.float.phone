@@ -322,7 +322,7 @@ export function MainApp() {
   return (
     <AccountGate>
       {!splashDismissed && !(intro==="off" && hydrated) ? (
-        (!intro || intro==="off") ? <main className="app-root" role="status" style={{display:"grid", placeItems:"center", background:"var(--c-bg, #f6f6f6)", color:"var(--c-text)"}}>正在读取本机数据…</main> :
+        (!intro || intro==="off") ? null :
         intro==="bow" ? <BowIntro ready={hydrated} onEnter={()=>setSplashDismissed(true)}/> :
         <SplashScreen ready={hydrated} onEnter={() => setSplashDismissed(true)} />
       ) : (

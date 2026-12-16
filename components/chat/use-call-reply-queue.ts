@@ -30,13 +30,13 @@ type UseCallReplyQueueParams = {
     /** 状态 ref：提交那一刻判断忙不忙，避免闭包拿到旧值 */
     callStateRef: MutableRefObject<string>;
     /** 真正发出去的入口（各通话屏的 runConversationTurn） */
-    runTurn: (text: string) => void;
+    runTurn: (text: string, hint?: string) => void;
     /** 通话是否还在进行（挂断后不再补发） */
     active: boolean;
 };
 
 export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: UseCallReplyQueueParams) {
-    const queueRef = useRef<string[]>([]);
+    const queueRef = useRef<{text: string; hint?: string}[]>([]);
     const [pending, setPending] = useState(0);
     // runTurn 每秒可能重建（依赖计时等），走 ref 免得 flush 的 effect 跟着重装
     const runTurnRef = useRef(runTurn);
@@ -48,18 +48,18 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: 
      * · 正在说话/思考 → 排队（返回 "queued"）
      * · 队列已满或空文本 → 拒收（返回 "rejected"），调用方应保留输入内容
      */
-    const submit = useCallback((text: string): ReplySubmitResult => {
+    const submit = useCallback((text: string, hint?: string): ReplySubmitResult => {
         const trimmed = text.trim();
-        if (!trimmed || !active) return "rejected";
+        if ((!trimmed && !hint) || !active) return "rejected";
         const state = callStateRef.current;
         if (state === "ENDED" || state === "CONNECTING") return "rejected";
         if (state !== "IDLE" || queueRef.current.length > 0) {
             if (queueRef.current.length >= MAX_PENDING_REPLIES) return "rejected";
-            queueRef.current.push(trimmed);
+            queueRef.current.push({text: trimmed, hint});
             setPending(queueRef.current.length);
             return "queued";
         }
-        runTurnRef.current(trimmed);
+        runTurnRef.current(trimmed, hint);
         return "sent";
     }, [active, callStateRef]);
 
@@ -87,7 +87,7 @@ export function useCallReplyQueue({ callState, callStateRef, runTurn, active }: 
         if (queueRef.current.length === 0) return;
         const next = queueRef.current.shift();
         setPending(queueRef.current.length);
-        if (next) runTurnRef.current(next);
+        if (next) runTurnRef.current(next.text, next.hint);
     }, [active, callState, callStateRef, pending]);
 
     // 通话结束：清空。挂断之后再把话补发出去就不对了。

@@ -13,9 +13,12 @@ export function CallSettingsPanel({value,onChange,auto,onAuto,close}: {value:Cal
         <header><h2>通话设置</h2><button onClick={close} aria-label="关闭通话设置">完成</button></header>
         <p>通话保持连接。语言、接口与模型从下一轮生效。</p>
         <label className="call-setting-row">自动搭话<input type="checkbox" role="switch" checked={auto.enabled} onChange={e=>onAuto({...auto,enabled:e.target.checked})}/></label>
+        <label className="call-setting-row">由角色决定开口时间<input type="checkbox" role="switch" checked={!!auto.roleTiming} onChange={e=>onAuto({...auto,roleTiming:e.target.checked})}/></label>
+        {auto.roleTiming ? <p>忽略间隔上下限。讲长故事时，角色可以分段续讲，每段会再次调用接口。关闭后可自定间隔范围。</p> : <>
         <label className="call-setting-row">间隔下限（秒）<input type="number" min="5" max="3600" value={auto.minSeconds} onChange={e=>onAuto({...auto,minSeconds:Number(e.target.value)})}/></label>
         <label className="call-setting-row">间隔上限（秒）<input type="number" min="5" max="3600" value={auto.maxSeconds} onChange={e=>onAuto({...auto,maxSeconds:Number(e.target.value)})}/></label>
-        <label className="call-setting-row">心跳轮次（0 为不限）<input type="number" min="0" max="999" value={auto.maxTurns} onChange={e=>onAuto({...auto,maxTurns:Number(e.target.value)})}/></label>
+        </>}
+        <label className="call-setting-row">连续搭话轮次（0 为不限）<input type="number" min="0" max="999" value={auto.maxTurns} onChange={e=>onAuto({...auto,maxTurns:Number(e.target.value)})}/></label>
         <label className="call-setting-row">停顿后发送（秒）<input type="number" min="0.6" max="5" step="0.1" value={value.pauseMs/1000} onChange={e=>patch({pauseMs:Math.max(600,Math.min(5000,Number(e.target.value)*1000))})}/></label>
         <label className="call-setting-row">我的语言<select value={value.languages.input} onChange={e=>patch({languages:{...value.languages,input:e.target.value as 'zh'|'en'}})}><option value="zh">中文</option><option value="en">英文</option></select></label>
         <label className="call-setting-row">对方语言<select value={value.languages.output} onChange={e=>patch({languages:{...value.languages,output:e.target.value as 'default'|'zh'|'en'}})}><option value="default">跟随角色</option><option value="zh">中文</option><option value="en">英文与中文释义</option></select></label>

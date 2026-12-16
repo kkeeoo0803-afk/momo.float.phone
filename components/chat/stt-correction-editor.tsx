@@ -33,7 +33,7 @@ export function SttCorrectionEditor() {
     return <details style={{ padding: '12px 0', fontSize: 13 }}>
         <summary style={{ cursor: 'pointer' }}>语音识别纠错词表 · {table.groups.length} 组 · {table.rules.length} 条</summary>
         <p>本机通用。分组可折叠、改名和整组启停，规则可移动到其他分组。所有启用规则按原有顺序执行，分组只用于整理和启停，移动分组不改变替换顺序。规则前的序号表示执行顺序。</p>
-        <p>替换内容留空可删除匹配文字。普通纠错无需开启高级正则。正则可用「莲亮|连亮」匹配多种错字，无需斜杠，可用 $1、$2 引用捕获组。</p>
+        <p>替换内容留空可删除匹配文字。普通纠错可用英文斜线「/」分隔多种错字，例如「陈连庆/成联军」，下方填写统一替换后的正确名字，无需勾选高级正则。斜线两侧空格会被忽略。需要匹配文字中的斜线时，请开启高级正则。高级正则仍用「莲亮|连亮」匹配多种错字，可用 $1、$2 引用捕获组。</p>
         {table.groups.map(group => {
             const members = table.rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule.groupId === group.id);
             return <details key={group.id} style={{ margin: '12px 0', padding: 10, border: '1px solid #8886', borderRadius: 12 }}>

@@ -1,7 +1,7 @@
 // 离线推送·回端合并：App 打开/回前台时拉取服务端生成的原始输出，
 // 用客户端同一条解析管线（输出正则 → parseAndSaveResponse）落进聊天记录。
 
-import { parseAndSaveResponse, scheduleFollowUp } from "./follow-up-service";
+import { parseAndSaveResponse } from "./follow-up-service";
 import { applyOutputRegex } from "./llm-prompt-assembler";
 import type { RegexConfig } from "./settings-types";
 import { stripHallucinatedTimestamps } from "./llm-provider-adapter";
@@ -119,7 +119,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                                     const activeTags = getActiveAppTags(replyMeta?.appId ?? "chat", { appTags: replyMeta?.appTags });
                                     text = applyOutputRegex(text, regexes, { macroEngine, activeTags });
                                 }
-                                const { hasVisible, newCount, stateValues } = await parseAndSaveResponse(
+                                await parseAndSaveResponse(
                                     text,
                                     replySessionId,
                                     0,
@@ -131,7 +131,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                                         createdAt: bridgeMeta.screenChatAssistantAt,
                                     },
                                 );
-                                if (hasVisible && newCount < 10) scheduleFollowUp(replySessionId, newCount, stateValues);
+                                // 离线补发只入库，不从历史状态值再启动追发。
                             }
                             if (bridgeMeta.screenChat === true) reindexSessionMessageOrdersByTime(replySessionId);
                         }
@@ -230,7 +230,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                             name: rawMarker.name,
                         }
                         : undefined;
-                    const { hasVisible, newCount, stateValues } = await parseAndSaveResponse(
+                    await parseAndSaveResponse(
                         text,
                         sessionId,
                         meta.prevCount ?? 0,
@@ -238,7 +238,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                         existingMessages,
                         { silent: options?.silent !== false, ...(shortcutMarker ? { shortcutMarker } : {}) },
                     );
-                    if (hasVisible && newCount < 10) scheduleFollowUp(sessionId, newCount, stateValues);
+                    // 离线补发只入库，不从历史状态值再启动追发。
                     clearTimedWakeIfHandled(entry.trigger_key);
                     consumedIds.push(entry.id);
                     if (entry.trigger_key) handledTriggerKeys.add(entry.trigger_key);

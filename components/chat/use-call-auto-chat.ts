@@ -115,8 +115,10 @@ export function useCallAutoChat({
         events: eventsRef.current,
     }), [callStateRef]);
 
+    const lastSchedule = useRef({ at: 0, delay: 0 });
     const schedule = useCallback((delay = 0) => {
-        deadlineRef.current = callDeadline(configRef.current, delay);
+        lastSchedule.current = { at: Date.now(), delay };
+        deadlineRef.current = callDeadline(configRef.current, delay, lastSchedule.current.at);
     }, []);
 
     /** 用户开口了：重新计数（上限按「你开口后」重新算） */
@@ -154,13 +156,14 @@ export function useCallAutoChat({
         // 间隔或开关变了：重新排期，改动立刻见效
         if (
             next.enabled !== before.enabled
+            || next.roleTiming !== before.roleTiming
             || next.minSeconds !== before.minSeconds
             || next.maxSeconds !== before.maxSeconds
         ) {
-            deadlineRef.current = 0;
+            if (deadlineRef.current) deadlineRef.current = callDeadline(next, lastSchedule.current.delay, lastSchedule.current.at);
             pushEvent(
                 next.enabled
-                    ? `设置变更：间隔 ${next.minSeconds}~${next.maxSeconds}s，`
+                    ? (next.roleTiming ? '设置变更：角色自主计时，' : `设置变更：间隔 ${next.minSeconds}~${next.maxSeconds}s，`)
                       + `上限 ${next.maxTurns > 0 ? `${next.maxTurns} 条` : "不限"}，已重排`
                     : "设置变更：自动搭话已关闭",
             );

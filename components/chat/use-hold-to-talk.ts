@@ -4,7 +4,7 @@ import { correctRecognition } from '@/lib/stt-corrections';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSTTSession, type STTSession } from "@/lib/stt-service";
 import { startCallRecording, type ActiveCallRecording } from "@/lib/hold-recording";
-import { transcribeBoundRecording } from "@/lib/stt-cloud";
+import { transcribeBoundRecordingDetail } from "@/lib/stt-cloud";
 
 export type HoldToTalkRecState = "idle" | "starting" | "recording" | "transcribing";
 export type HoldToTalkOptions = {
@@ -16,7 +16,9 @@ export type HoldToTalkOptions = {
     canStart: () => boolean;
     onRecordingStart?: () => void;
     onTranscribeStart?: () => void;
-    onTranscript: (text: string, audio?: string) => void;
+    callAudio?: boolean;
+    allowSoundOnly?: boolean;
+    onTranscript: (text: string, audio?: string, hint?: string) => void;
     onUnrecognized?: (audio: string) => void;
     onError?: (message: string) => void;
 };
@@ -148,11 +150,12 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
             if (!blob?.size) throw new Error("录音为空，请重录");
             audio = options.voiceMessage ? await dataUrl(blob, signal) : undefined;
             if (signal.aborted) return;
-            const text = await transcribeBoundRecording(blob, signal, options.characterId, options.appId, options.language);
+            const {text, voiceHint} = await transcribeBoundRecordingDetail(blob, signal, options.characterId, options.appId, options.language);
+            if (!text && !(options.callAudio && options.allowSoundOnly !== false)) throw new Error("未识别到文字");
             if (signal.aborted || current.current !== press) return;
             current.current = null;
             setRecState("idle");
-            options.onTranscript(text, audio);
+            options.onTranscript(text, audio, options.callAudio ? voiceHint : undefined);
         } catch (e) {
             if (current.current !== press) return;
             if (audio) options.onUnrecognized?.(audio);

@@ -176,7 +176,7 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                 aria-label="自动搭话设置"
                 title={
                     config.enabled
-                        ? `自动搭话：静默 ${config.minSeconds}~${config.maxSeconds} 秒内由角色决定`
+                        ? config.roleTiming ? "角色自主计时" : `自动搭话：静默 ${config.minSeconds}~${config.maxSeconds} 秒内由角色决定`
                         : "自动搭话：已关闭"
                 }
                 style={{
@@ -192,7 +192,7 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                     <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                 </svg>
                 {config.enabled
-                    ? (remain ? `自动搭话 ${remain}` : `自动搭话 ${config.minSeconds}~${config.maxSeconds}s`)
+                    ? (remain ? `自动搭话 ${remain}` : config.roleTiming ? "角色自主计时" : `自动搭话 ${config.minSeconds}~${config.maxSeconds}s`)
                     : "自动搭话 关"}
             </button>
 
@@ -259,6 +259,9 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                     </label>
 
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                        <label>由角色决定开口时间 <input type="checkbox" checked={!!config.roleTiming} onChange={e=>onUpdate({roleTiming:e.target.checked})}/></label>
+                    </div>
+                    <div style={{display:config.roleTiming ? 'none' : 'flex',justifyContent:'space-between'}}>
                         <span>静默下限</span>
                         <input
                             type="number"
@@ -275,7 +278,7 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                         />
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                    <div style={{display:config.roleTiming ? 'none' : 'flex',justifyContent:'space-between'}}>
                         <span>静默上限</span>
                         <input
                             type="number"

@@ -49,7 +49,7 @@ type CallMiniWindowProps = {
     /** 长按小窗弹出的快捷回复：与通话界面里的输入走同一条通路。
      *  返回 false 表示没被受理（如排队已满），此时保留输入内容不丢；
      *  不传则不弹输入条（长按等同轻点，保持旧行为）。 */
-    onReply?: (text: string) => boolean | void;
+    onReply?: (text: string, hint?: string) => boolean | void;
 };
 
 const MIN_W = 202;
@@ -138,6 +138,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
     const [collapsedEdge, setCollapsedEdge] = useState<"left" | "right">("right");
     // 长按弹出的快捷回复条。原生浮窗那边是另开一个独立窗口，网页里没有窗口
     // 概念，就把一条 fixed 输入条挂在小窗旁边，发完自动收起。
+    const [voiceReply, setVoiceReply] = useState(false);
     const [showReply, setShowReply] = useState(false);
     const [replyText, setReplyText] = useState("");
     // 回复条配色：与壳里那条原生回复条共用同一份配色（含逐项自定义），改一次两边都变
@@ -303,10 +304,10 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
 
     // 输入条弹出后自动聚焦（移动端键盘随之而来）
     useEffect(() => {
-        if (!showReply) return;
+        if (!showReply || voiceReply) return;
         const id = window.setTimeout(() => replyInputRef.current?.focus(), 30);
         return () => window.clearTimeout(id);
-    }, [showReply]);
+    }, [showReply, voiceReply]);
 
     const submitReply = useCallback(() => {
         const text = replyText.trim();
@@ -323,22 +324,22 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
     // 点回全屏。转写走同一套（有配置用用户的接口，没有就自家 ear /asr）。
     const hold = useHoldToTalk({
         characterId,
-        liveDraft: true,
+        callAudio: true,
         canStart: () => showReply,
-        onTranscript: (text) => {
+        onTranscript: (text, _audio, hint) => {
             const clean = text.trim();
-            if (!clean) return;
+            if (!clean && !hint) return;
             if (!onReply) {
                 setReplyText(previous => previous + clean);
                 setShowReply(true);
                 return;
             }
-            const accepted = onReply(clean);
+            const accepted = onReply(clean, hint);
             if (accepted === false) {
+                setVoiceReply(false);
                 setReplyText(previous => previous + clean);
                 setShowReply(true);
             } else {
-                setReplyText("");
                 setShowReply(false);
             }
         },
@@ -399,7 +400,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
             ) : (
                 <div className="mini-call-card">
                     <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
-                    <strong>{title}</strong><small>{meta?.join(" · ")}</small>
+                    <small>{meta?.filter(Boolean).join(" · ").replace(/\b(?:语音|视频)?通话\s*·?\s*/g, "")}</small>
                     <div className="mini-call-lines" aria-live="polite">
                         {captionLines.length ? captionLines.map((line, index) => (
                             <div className="mini-call-line" key={`${captionId}-${index}-${line}`}>{line}</div>
@@ -468,8 +469,8 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
             style={{
                 ...keyboardOffsetStyle,
                 position: "fixed",
-                left: 8,
-                right: 8,
+                left: '50%', transform: 'translateX(-50%)',
+                boxSizing: 'border-box', width: 'calc(100% - 16px)', maxWidth: 520,
                 bottom: "calc(8px + var(--call-keyboard-offset, 0px))",
                 display: "flex",
                 alignItems: "center",
@@ -484,7 +485,10 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
                 touchAction: "manipulation",
             }}
         >
-            <input
+            {voiceReply ? <button type="button" {...hold.pressHandlers} disabled={hold.recState === 'transcribing'}
+                style={{ flex:1, minWidth:0, height:46, border:0, borderRadius:10, fontSize:16, fontWeight:600, touchAction:'none', userSelect:'none', WebkitTouchCallout:'none', color:colors.text, background:'rgba(128,128,128,.16)' }}>
+                {hold.recState === 'recording' ? '松开发送' : hold.recState === 'transcribing' ? '识别中…' : hold.error || '按住说话'}
+            </button> : <input
                 ref={replyInputRef}
                 readOnly={hold.recState !== "idle"}
                 value={replyText + hold.partial}
@@ -510,36 +514,19 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
                     fontSize: 13,
                     padding: "4px 2px",
                 }}
-            />
-            <button
-                type="button"
-                {...hold.pressHandlers}
-                disabled={hold.recState === "transcribing"}
-                aria-label="按住说话"
-                title="按住说话"
-                style={{
-                    flexShrink: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 30,
-                    height: 26,
-                    border: "none",
-                    borderRadius: 8,
-                    background: hold.recState === "recording" ? colors.accent : "rgba(128,128,128,0.28)",
-                    color: hold.recState === "recording" ? colors.sendText : colors.text,
-                    touchAction: "none",
-                    cursor: "pointer",
-                }}
-            >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            />}
+            <button type="button" disabled={hold.recState !== 'idle'} onClick={()=>setVoiceReply(v=>!v)}
+                aria-label={voiceReply ? '切换文字输入' : '切换语音输入'}
+                style={{width:42,height:42,border:0,borderRadius:10,display:'grid',placeItems:'center',background:'rgba(128,128,128,.14)',color:colors.text,fontSize:21}}>
+                {voiceReply ? '⌨' : <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
                     <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
                     <line x1="12" y1="19" x2="12" y2="22" />
-                </svg>
+                </svg>}
             </button>
             <button
                 type="button"
+                hidden={voiceReply}
                 onClick={submitReply}
                 disabled={!replyText.trim() || hold.recState !== "idle"}
                 aria-label="发送"

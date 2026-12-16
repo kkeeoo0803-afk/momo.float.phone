@@ -50,6 +50,16 @@ export function saveCorrections(rules: CorrectionRule[]) {
     saveCorrectionTable({ ...table, rules: rules.map(rule => ({ ...rule, groupId: table.groups.some(group => group.id === rule.groupId) ? rule.groupId : 'default' })) });
 }
 
+/** Slash-separated alternatives in plain rules are literal and matched in one pass. */
+function replacePlainAlternatives(text: string, find: string, replacement: string) {
+    if (!find.includes('/')) return text.split(find).join(replacement);
+    const alternatives = [...new Set(find.split('/').map(part => part.trim()).filter(Boolean))];
+    if (!alternatives.length) return text;
+    const pattern = alternatives.sort((a, b) => b.length - a.length)
+        .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    return text.replace(new RegExp(pattern, 'gu'), () => replacement);
+}
+
 /** Called once, where an ASR result becomes final. Never process the composed user draft. */
 export function correctRecognition(text: string, rules = readCorrections()) {
     let result = text.trim();
@@ -58,7 +68,7 @@ export function correctRecognition(text: string, rules = readCorrections()) {
         if (!rule.enabled || correctionError(rule)) continue;
         const next = rule.regex
             ? result.replace(new RegExp(rule.find, 'gu'), rule.replacement)
-            : result.split(rule.find).join(rule.replacement);
+            : replacePlainAlternatives(result, rule.find, rule.replacement);
         if (next.length <= Math.max(16384, text.length * 4)) result = next;
     }
     return result.trim();

@@ -10,7 +10,7 @@ import { ChatSession, ChatMessage, loadChatMessages, pushChatMessage, updateChat
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { CALL_MEMORY_NOTE, parseCallResponse } from "@/lib/call-response";
+import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -111,6 +111,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
+    const draftHint = useRef<string | undefined>(undefined);
     const [typedText, setTypedText] = useState("");
     const [bgImageResolved, setBgImageResolved] = useState<string | null>(null);
 
@@ -504,7 +505,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
 
     // ── Full conversation turn ──────────────────────
 
-    const runConversationTurn = useCallback(async (userText?: string) => {
+    const runConversationTurn = useCallback(async (userText?: string, voiceHint = "", opening = false) => {
         if (userText) {
             // 用户开口：自动搭话重新计数（上限按「你开口后」重新算）
             autoChatNotifyRef.current?.userSpoke();
@@ -523,7 +524,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             const frame = captureCameraFrame();
             const aiResponseText = flattenCompletionResult(await generateChatCompletion(session, messagesRef.current, {
                 appTags: ["chat", "video"],
-                ephemeralSystemNote: CALL_MEMORY_NOTE,
+                ephemeralSystemNote: [opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE, voiceHint].filter(Boolean).join("\n"),
                 signal: callTurnRef.current?.signal,
                 attachedImages: frame ? [frame] : undefined,
             }));
@@ -620,6 +621,13 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             }
         }
     }, [session, processAIResponse, captureCameraFrame, playCallAudio]);
+    const openedRef = useRef(false);
+    useEffect(() => {
+        if (initiator !== 'user' || openedRef.current || callState !== 'IDLE' || stateRef.current !== 'IDLE') return;
+        openedRef.current = true;
+        void runConversationTurn(undefined, '', true);
+    }, [callState, initiator, runConversationTurn]);
+
 
     // ── Auto-listen ────────────────────────────────
 
@@ -711,7 +719,8 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
         if (!text || callState !== "IDLE") return;
         if (sttRef.current) { sttRef.current.abort(); sttRef.current = null; }
         setTypedText("");
-        runConversationTurn(text);
+        runConversationTurn(text, draftHint.current);
+        draftHint.current = undefined;
     }, [typedText, callState, runConversationTurn]);
 
     // 输入框左侧的"重回"键：不发送新内容，直接让对方基于当前上下文重新回复一次
@@ -732,7 +741,9 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
         onTranscribeStart: () => {
             if (stateRef.current === "USER_SPEAKING") setCallState("PROCESSING");
         },
-        onTranscript: (text) => {
+        callAudio: true, allowSoundOnly: false,
+        onTranscript: (text, _audio, hint) => {
+            draftHint.current = hint;
             setTypedText(text);
             setInputMode("text");
             setInterimText("");
@@ -870,7 +881,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     const replyQueue = useCallReplyQueue({
         callState,
         callStateRef: stateRef,
-        runTurn: (text) => { void runConversationTurn(text); },
+        runTurn: (text, hint) => { void runConversationTurn(text, hint); },
         active: callState !== "CONNECTING" && callState !== "ENDED",
     });
 
@@ -954,7 +965,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                 ariaLabel={`返回与${character.name}的视频通话`}
                 onRestore={onRestore}
                 // 长按小窗就地回复，不必先跳回通话界面
-                onReply={(text) => replyQueue.submit(text) !== "rejected"}
+                onReply={(text, hint) => replyQueue.submit(text, hint) !== "rejected"}
                 pendingCount={replyQueue.pending}
             />
         );
@@ -1158,7 +1169,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                     <div className="call-text-input-shell">
                         <input
                             value={typedText}
-                            onChange={e => setTypedText(e.target.value)}
+                            onChange={e => { draftHint.current = undefined; setTypedText(e.target.value); }}
                             className="call-text-input"
                             placeholder={callState === "IDLE" ? "输入你想说的话..." : "稍等对方说完..."}
                             disabled={callState !== "IDLE"}

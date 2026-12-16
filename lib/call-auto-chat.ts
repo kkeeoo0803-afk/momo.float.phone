@@ -21,6 +21,7 @@ registerKvMigration(STORAGE_KEY);
 export type CallAutoChatConfig = {
     /** 是否开启自动搭话 */
     enabled: boolean;
+    roleTiming?: boolean;
     /** 触发间隔下限（秒） */
     minSeconds: number;
     /** 触发间隔上限（秒）；等于 minSeconds 即固定间隔 */
@@ -36,6 +37,7 @@ export const SHELL_CALL_TICK_EVENT = "shell-call-overlay";
 
 export const DEFAULT_CALL_AUTO_CHAT_CONFIG: CallAutoChatConfig = {
     enabled: true,
+    roleTiming: true,
     minSeconds: 20,
     maxSeconds: 60,
     maxTurns: 20,
@@ -78,7 +80,7 @@ function normalize(raw: unknown): CallAutoChatConfig {
         MAX_TURNS_LIMIT,
         DEFAULT_CALL_AUTO_CHAT_CONFIG.maxTurns,
     );
-    return { enabled, minSeconds, maxSeconds, maxTurns };
+    return { enabled, roleTiming: source.roleTiming !== false, minSeconds, maxSeconds, maxTurns };
 }
 
 export function loadCallAutoChatConfig(): CallAutoChatConfig {
@@ -159,5 +161,5 @@ export function readCallAutoChatStatus(): CallAutoChatStatus | null {
 
 export function callDeadline(config: CallAutoChatConfig, delay = 0, now = Date.now()) {
     return config.enabled && delay > 0 && Number.isFinite(delay)
-        ? now + Math.min(config.maxSeconds, Math.max(config.minSeconds, delay)) * 1000 : 0;
+        ? now + (config.roleTiming ? Math.max(1, delay) : Math.min(config.maxSeconds, Math.max(config.minSeconds, delay))) * 1000 : 0;
 }

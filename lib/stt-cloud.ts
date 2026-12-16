@@ -82,23 +82,37 @@ export function resolveCloudSttConfig(characterId?: string, appId = "chat"): Clo
     return resolveCloudSttCandidates(characterId, appId)[0] ?? null;
 }
 
+export async function transcribeBoundRecording(blob: Blob, signal: AbortSignal, characterId?: string, appId = "chat", language?: "zh" | "en"): Promise<string> {
+    const { text } = await transcribeBoundRecordingDetail(blob, signal, characterId, appId, language); if (!text) throw new Error("未识别到文字"); return text;
+}
+
 export { isCallRecordingSupported, startCallRecording, type ActiveCallRecording } from "./hold-recording";
 
 /** Use an explicitly bound provider, or the user's own VPS when no recognition binding is selected. */
-export async function transcribeBoundRecording(blob: Blob, signal: AbortSignal, characterId?: string, appId = "chat", language?: "zh" | "en"): Promise<string> {
+export type BoundTranscription = { text: string; voiceHint: string };
+
+export async function transcribeBoundRecordingDetail(blob: Blob, signal: AbortSignal, characterId?: string, appId = "chat", language?: "zh" | "en"): Promise<BoundTranscription> {
     if (signal.aborted) throw new Error("已取消转写");
     const slot = resolveBinding(loadBindingConfig(), characterId, appId);
     const selected = slot.sttConfigId || slot.voiceConfigId;
     const config = selected ? toCloudSttConfig(loadVoiceConfigs().find(item => item.id === selected)) : null;
     if (slot.sttConfigId && !config) throw new Error("绑定的语音转文字方案不可用，请检查设置或解除绑定以使用自家 VPS");
     try {
-        const raw = config
-            ? await transcribeAudioBlob(blob, config, signal, language)
-            : (await transcribeVoiceDetail(blob, signal)).text;
+        const detail = config ? null : await transcribeVoiceDetail(blob, signal);
+        const raw = config ? await transcribeAudioBlob(blob, config, signal, language) : detail!.text;
         if (signal.aborted) throw new DOMException("已取消转写", "AbortError");
-        const text = correctRecognition(raw);
-        if (!text.trim()) throw new Error("未识别到文字");
-        return text.trim();
+        const cleaned = correctRecognition(raw).trim();
+        const text = /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : "";
+        const event = detail?.event?.toLowerCase() || "";
+        const detected = (names: string[], min: number) => detail?.sounds?.some(s => names.includes(s.name) && s.prob >= min);
+        const sound = ["laugh", "laughter"].includes(event) || detected(["Laughter", "Giggle", "Belly laugh", "Chuckle, chortle"], .35) ? "笑声"
+            : ["cry", "crying", "crying, sobbing"].includes(event) || detected(["Crying, sobbing", "Whimper"], .3) ? "哭声"
+            : event === "sigh" || detected(["Sigh"], .35) ? "叹气声" : "";
+        const mood = new Map([["SAD", "难过"], ["HAPPY", "开心"], ["ANGRY", "生气"], ["FEARFUL", "害怕"], ["SURPRISED", "惊讶"]]).get(detail?.emotion?.toUpperCase() || "");
+        if (!text && !sound) throw new Error("未识别到文字");
+        const clues = [sound, mood && "语气可能有些" + mood].filter(Boolean).join("，");
+        const voiceHint = clues ? "本轮用户录音线索：" + clues + (text ? "。" : "，未识别出文字，不要假设用户说了什么。") + "仅供参考，自然回应，不要断定情绪或复述标签。" : "";
+        return { text, voiceHint };
     } catch (e) {
         if (signal.aborted) throw e;
         const detail = (e as Error)?.message || "";
