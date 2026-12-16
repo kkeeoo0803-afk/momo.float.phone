@@ -170,3 +170,13 @@ export function callReplyLines(text: string): string[] {
     if (square !== 0 || angle !== 0) return [source];
     return splitCallSpeech(source);
 }
+
+/** Use the same sequence when muted or when a provider fails partway through. */
+export async function revealCallLines(text: string, show: (text: string) => void, current: () => boolean, from = 0) {
+    const lines = splitCallSpeech(text);
+    for (let i = from; i < lines.length && current(); i++) {
+        if (i > 0) await new Promise<void>(resolve => setTimeout(resolve, Math.min(2600, Math.max(750, lines[i - 1].length * 95))));
+        if (!current()) return;
+        show(lines[i]);
+    }
+}

@@ -67,9 +67,8 @@ export function CallLayer() {
         };
         // 缩成小窗时不套全屏容器：小窗由 portal 挂到 body，
         // 而这层空壳会盖住整个桌面、挡住下面对手机的操作。
-        if (call.minimized) return <GroupCallScreen {...groupProps} />;
         return (
-            <div className="absolute inset-0 z-[100]">
+            <div className={call.minimized ? "contents" : "absolute inset-0 z-[100]"}>
                 <GroupCallScreen {...groupProps} />
             </div>
         );

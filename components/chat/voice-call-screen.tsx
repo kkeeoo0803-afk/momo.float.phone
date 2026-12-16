@@ -1,4 +1,5 @@
 "use client";
+import { revealCallLines } from "@/lib/call-speech";
 
 import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
@@ -602,9 +603,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
                 const id = paragraph++ === 0 ? subtitleId : subtitleId + "-" + paragraph;
                 currentSubtitleId = id;
-                setSubtitles(prev => [...prev, { id, role: "assistant", text: cleanCallDisplayText(text), messageIds, speechText: text, spatialRoute: routeTag.points }]);
+                const cleanText = cleanCallDisplayText(text);
+                if (!cleanText) return;
+                setSubtitles(prev => [...prev, { id, role: "assistant", text: cleanText, messageIds, speechText: text === displayText ? speechText : text, spatialRoute: routeTag.points }]);
             };
-            if (!resolveVoiceConfig(session.contactId) || !speechText) showSubtitle(displayText);
+            const current = () => !turnSignal.aborted && turnAbortRef.current === turnController && stateRef.current !== "ENDED";
 
             // 6. TTS —— 缩成悬浮窗也照常播。
             // 原先这里遇到小窗直接静默返回，于是「正在生成时退出全屏」那句话
@@ -613,17 +616,15 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             setCallState("AI_SPEAKING");
 
             const voiceConfig = resolveVoiceConfig(session.contactId);
-            if (voiceConfig && speechText) {
+            if (!voiceConfig || !speechText) {
+                await revealCallLines(displayText, showSubtitle, current);
+            } else {
                 try {
-                    const completedClips: Blob[] = [];
                     const playback = playCallSpeech(speechText, voiceConfig,
                         blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
                             signal: turnSignal,
-                            onStart: text => showSubtitle(text),
-                        onPlayed: clip => {
-                                completedClips.push(clip);
-                                cacheAudio(subtitleId, [...completedClips]);
-                            },
+                            onStart: text => showSubtitle(text === speechText ? displayText : text),
+                        onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             prepared: text => prepared.get(session.contactId + "\n" + text.trim()),
                             streamAudio: streamOnline && !iosDevice && !isBinauralEnabled(),
                             preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
@@ -656,10 +657,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     audioAbortRef.current = null;
                     if (stateRef.current !== "ENDED" && !(e instanceof DOMException && e.name === "AbortError")) {
                         console.warn("[VoiceCall] TTS failed:", e);
-                        setSubtitles(prev => [...prev, {
-                            id: "tts-error-" + Date.now(), role: "assistant",
-                            text: "⚠️ 语音播放未完成，请重听或稍后再试。",
-                        }]);
+                        await revealCallLines(speechText, showSubtitle, current, paragraph);
                     }
                 }
             }
@@ -1159,6 +1157,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const overlayAvatar = resolveChatCharacterAvatar(character) || null;
     const shellOverlay = useShellCallOverlay({
         caption,
+        captionId: latestLine?.id,
         active: callState !== "CONNECTING" && callState !== "ENDED",
         label: "语音通话",
         name: displayName,
@@ -1255,6 +1254,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 characterId={session.contactId}
                 imageUrl={overlayAvatar}
                 caption={caption}
+                activeCaption={caption}
+                captionId={latestLine?.id}
                 title={displayName}
                 meta={[callState === "ENDED" ? "通话已结束" : "语音通话", formatTime(callDuration)]}
                 ariaLabel={`返回与${displayName}的语音通话`}

@@ -1,4 +1,5 @@
 "use client";
+import { revealCallLines } from "@/lib/call-speech";
 
 import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
@@ -361,6 +362,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 const routeTag = takeRouteTag(textParts.map(p => p.content).join("\n"));
                 const displayText = cleanCallDisplayText(routeTag.text);
                 const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(routeTag.text), true), turnNumber.current);
+                const voiceConfig = resolveVoiceConfig(r.characterId);
 
                 if (!displayText && !(statusPanel || innerMonologue)) return;
 
@@ -393,19 +395,19 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         senderName: remarkFor(r.characterId, r.characterName), senderCharacterId: r.characterId,
                     }]);
                 };
-                if (!resolveVoiceConfig(r.characterId) || !speechText.trim()) showSubtitle(displayText);
-
+                const current = () => !controller.signal.aborted && generationRef.current === controller;
                 // TTS with this character's own voice config
                 setCallState("AI_SPEAKING");
                 setSpeakingCharId(r.characterId);
-                const voiceConfig = resolveVoiceConfig(r.characterId);
-                if (voiceConfig && speechText.trim()) {
+                if (!voiceConfig || !speechText.trim()) {
+                    await revealCallLines(displayText, showSubtitle, current);
+                } else {
                     try {
                         const playback = playCallSpeech(speechText, voiceConfig,
                             blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
                                 preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                                 signal: controller.signal,
-                        onStart: showSubtitle,
+                        onStart: text => showSubtitle(text === speechText ? displayText : text),
                         prepared: text => prepared.get(r.characterId + "\n" + text.trim()),
                         streamAudio: p.streaming && !iosDevice && !isBinauralEnabled(),
                         enabled: () => stateRef.current !== "ENDED",
@@ -432,10 +434,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                     audioAbortRef.current = null;
                     if (stateRef.current !== "ENDED" && !(e instanceof DOMException && e.name === "AbortError")) {
                         console.warn("[GroupCall] TTS failed:", e);
-                        setSubtitles(prev => [...prev, {
-                            id: "tts-error-" + Date.now(), role: "assistant",
-                            text: "⚠️ 语音播放未完成，请重听或稍后再试。",
-                        }]);
+                        await revealCallLines(speechText, showSubtitle, current, paragraph);
                     }
                 }
                 }
@@ -694,6 +693,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const overlayAvatar = characters.find(c => c.id === latestLine?.senderCharacterId)?.avatar || characters[0]?.avatar || null;
     useShellCallOverlay({
         caption,
+        captionId: latestLine?.id,
         active: callState !== "ENDED" && callState !== "CONNECTING",
         label: `群${callTypeLabel} (${characters.length + 1}人)`,
         name: `群${callTypeLabel}`,
@@ -928,6 +928,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             <CallMiniWindow
                 imageUrl={overlayAvatar}
                 caption={caption}
+                activeCaption={caption}
+                captionId={latestLine?.id}
                 title={`群${callTypeLabel}`}
                 meta={[`${characters.length + 1}人`, formatTime(callDuration)]}
                 ariaLabel={`返回群${callTypeLabel}`}

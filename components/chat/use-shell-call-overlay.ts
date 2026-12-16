@@ -48,6 +48,7 @@ type UseShellCallOverlayParams = {
     /** 待发消息条数：同步到原生浮窗左上角角标（与网页小窗对齐）。
      *  通话忙碌时排队的消息在切到别的 App 后看不见队列，角标是唯一的提示。 */
     caption?: string;
+    captionId?: string;
     pendingCount?: number;
     /** 当前通话的对端角色：浮窗里按「语音转文字」绑定时优先用它那条 */
     characterId?: string;
@@ -168,7 +169,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
         sync();
         const retry = window.setTimeout(sync, 450);
         return () => window.clearTimeout(retry);
-    }, [supported, params.active, pageHidden, params.caption]);
+    }, [supported, params.active, pageHidden, params.caption, params.captionId]);
 
     // 待发条数同步到原生浮窗角标。
     // 数字只有 0~5 这么几个值，直接每次都调，不值得为它做去抖。

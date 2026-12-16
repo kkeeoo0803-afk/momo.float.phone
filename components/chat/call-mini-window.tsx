@@ -32,6 +32,9 @@ type CallMiniWindowProps = {
     /** 小窗背景图（角色头像 / 通话背景），没有就用纯色底 */
     imageUrl?: string | null;
     caption?: string;
+    /** 正在播放的单句字幕，优先显示为当前句 */
+    activeCaption?: string;
+    captionId?: string;
     title: string;
     /** 底部信息行，自上而下逐行显示（如时长、通话类型）。
      *  拆成数组而不是拼成一句：窗口可以缩到 88px 宽，拼成一句必被截断，
@@ -128,7 +131,7 @@ function readStoredGeometry(): Geometry | null {
     }
 }
 
-export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ariaLabel, onRestore, onReply, pendingCount = 0 }: CallMiniWindowProps) {
+export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, captionId, title, meta, ariaLabel, onRestore, onReply, pendingCount = 0 }: CallMiniWindowProps) {
     const [geo, setGeo] = useState<Geometry>(() => defaultGeometry());
     const [mounted, setMounted] = useState(false);
     const [collapsed, setCollapsed] = useState(false);
@@ -344,7 +347,9 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
     useEffect(() => { if (!showReply) hold.cancel(); }, [showReply, hold.cancel]);
     if (!mounted) return null;
 
-    const captionLines = splitCallSpeech(caption || "").slice(-4);
+    const captionLines = activeCaption?.trim()
+        ? [activeCaption.trim()]
+        : splitCallSpeech(caption || "").slice(-4);
 
     const node = (
         <div
@@ -397,7 +402,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
                     <strong>{title}</strong><small>{meta?.join(" · ")}</small>
                     <div className="mini-call-lines" aria-live="polite">
                         {captionLines.length ? captionLines.map((line, index) => (
-                            <div className="mini-call-line" key={`${captionLines.length - index}-${line}`}>{line}</div>
+                            <div className="mini-call-line" key={`${captionId}-${index}-${line}`}>{line}</div>
                         )) : <div className="mini-call-line">通话中…</div>}
                     </div>
                 </div>

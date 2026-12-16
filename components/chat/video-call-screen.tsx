@@ -1,4 +1,5 @@
 "use client";
+import { revealCallLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -541,24 +542,33 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             // 带上 messageIds 与实际朗读文本：前者让长按菜单能改到真实记录，
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}`;
-            setSubtitles(prev => [...prev, { id: subtitleId, role: "assistant", text: displayText, messageIds, speechText, spatialRoute: routeTag.points }]);
+            const voiceConfig = resolveVoiceConfig(session.contactId);
+            const turn = callTurnRef.current;
+            const current = () => stateRef.current !== "ENDED" && callTurnRef.current === turn && !turn?.signal.aborted;
+            let paragraph = 0;
+            let currentSubtitleId = subtitleId;
+            const showSubtitle = (text: string) => {
+                if (!current()) return;
+                const id = paragraph++ ? subtitleId + "-" + paragraph : subtitleId;
+                currentSubtitleId = id;
+                const line = text === speechText ? displayText : cleanCallDisplayText(text);
+                if (line) setSubtitles(prev => [...prev, { id, role: "assistant", text: line, messageIds, speechText: text, spatialRoute: routeTag.points }]);
+            };
 
             // 缩成悬浮窗也照常播语音：用户要的是「通话继续」，
             // 不是「缩小之后角色变成哑巴」。播放不打断、识别与计时也照常，
             // 与语音通话屏的处理保持一致。
             setCallState("AI_SPEAKING");
 
-            const voiceConfig = resolveVoiceConfig(session.contactId);
-            if (voiceConfig && speechText && !isSpeakerMutedRef.current) {
+            if (!voiceConfig || !speechText || isSpeakerMutedRef.current) {
+                await revealCallLines(displayText, showSubtitle, current);
+            } else {
                 try {
-                    const completedClips: Blob[] = [];
                     const playback = playCallSpeech(speechText, voiceConfig,
                         blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
                             signal: callTurnRef.current?.signal,
-                            onPlayed: clip => {
-                                completedClips.push(clip);
-                                cacheAudio(subtitleId, [...completedClips]);
-                            },
+                            onStart: showSubtitle,
+                            onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                             enabled: () => stateRef.current !== "ENDED" && !isSpeakerMutedRef.current,
                         });
@@ -566,7 +576,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                     const clips = await playback.promise;
                     if (audioAbortRef.current === playback.abort) audioAbortRef.current = null;
                     if (stateRef.current === "ENDED") return;
-                    cacheAudio(subtitleId, clips);
+                    if (!current()) return;
                     // Keep the original-audio archive contract. A single clip can
                     // be stored as before. Multi-clip archives use a lossless WAV
                     // assembled from decoded clips, never concatenated MP3 files.
@@ -588,10 +598,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                     audioAbortRef.current = null;
                     if (stateRef.current !== "ENDED" && !(e instanceof DOMException && e.name === "AbortError")) {
                         console.warn("[VideoCall] TTS failed:", e);
-                        setSubtitles(prev => [...prev, {
-                            id: "tts-error-" + Date.now(), role: "assistant",
-                            text: "⚠️ 语音播放未完成，请重听或稍后再试。",
-                        }]);
+                        await revealCallLines(speechText, showSubtitle, current, paragraph);
                     }
                 }
             }
@@ -863,7 +870,11 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
 
     // 安卓壳原生浮窗：切到别的 App 时挂一个能浮在上层的小窗。
     // 三个通话屏共用同一个 hook；放在 handleHangup 之后，避免 const 的暂时性死区。
+    const latestLine = subtitles.slice().reverse().find(item => item.role === "assistant");
+    const caption = latestLine?.text || "";
     useShellCallOverlay({
+        caption,
+        captionId: latestLine?.id,
         active: callState !== "ENDED" && callState !== "CONNECTING",
         label: "视频通话",
         name: character.name,
@@ -927,6 +938,9 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     if (minimized) {
         return (
             <CallMiniWindow
+                caption={caption}
+                activeCaption={caption}
+                captionId={latestLine?.id}
                 characterId={session.contactId}
                 imageUrl={bgImageResolved || character.avatar || null}
                 title={character.name}
