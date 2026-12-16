@@ -7689,12 +7689,12 @@
 .call-history-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .call-history-popover-list { overscroll-behavior: contain; }
 
-.mini-call-card { display:grid; grid-template-columns:38px minmax(0,1fr) auto; gap:7px; padding:12px; pointer-events:none; color:white; align-items:center; }
+.mini-call-card { text-shadow:0 1px 4px #000b; display:grid; grid-template-columns:38px minmax(0,1fr) auto; gap:7px; padding:12px; pointer-events:none; color:white; align-items:center; }
 .mini-call-face { display:grid; place-items:center; grid-row:1/3; align-self:start; border-radius:50%; width:38px; height:38px; overflow:hidden; background:#444; }
 .mini-call-face img { width:100%; height:100%; object-fit:cover; }
 .mini-call-card strong,.mini-call-card small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
 .mini-call-card small { color:#ccc; font-size:10px; }
-.mini-call-lines { grid-column:2/4; display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-height:56%; overflow:hidden; }
+.mini-call-lines { grid-column:2/4; display:flex; flex-direction:column; align-items:flex-start; gap:5px; min-width:0; overflow:hidden; }
 .mini-call-line { max-width:100%; background:rgba(20,24,32,.58); border-radius:4px 14px 14px; padding:5px 8px; font-size:12px; line-height:17px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 @media (prefers-reduced-motion:no-preference) {
   .mini-call-line { animation:call-subtitle-appear .2s ease-out; }

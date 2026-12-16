@@ -156,3 +156,8 @@ export function clearCallAutoChatStatusReader(reader: () => CallAutoChatStatus):
 export function readCallAutoChatStatus(): CallAutoChatStatus | null {
     return statusReader ? statusReader() : null;
 }
+
+export function callDeadline(config: CallAutoChatConfig, delay = 0, now = Date.now()) {
+    return config.enabled && delay > 0 && Number.isFinite(delay)
+        ? now + Math.min(config.maxSeconds, Math.max(config.minSeconds, delay)) * 1000 : 0;
+}

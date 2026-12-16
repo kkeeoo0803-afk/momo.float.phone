@@ -373,7 +373,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
                 touchAction: "none",
                 cursor: "grab",
                 background: "transparent", backgroundImage: "none", backdropFilter: "none", WebkitBackdropFilter: "none",
-                boxShadow: "0 8px 28px #0005,inset 0 0 0 1px #ffffff24",
+                boxShadow: "none",
             }}
             onPointerDown={handleDragDown}
             onPointerMove={handleDragMove}

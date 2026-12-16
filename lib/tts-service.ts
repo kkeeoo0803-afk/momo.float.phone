@@ -638,13 +638,13 @@ export async function combineCallAudio(clips: Blob[]): Promise<Blob | null> {
 }
 
 /** Play confirmed call text in sentence units and retain exact clips for replay.
- * Explicit spatial routes remain one clip so their motion does not restart.
+ * Route progress is passed to the player for each clip.
  * Plain MiniMax 2.8 calls can play PCM as it arrives. Other calls prefetch clips.
  */
 export function playCallSpeech(
     text: string,
     config: VoiceApiConfig,
-    play: (blob: Blob) => { promise: Promise<void>; abort: () => void },
+    play: (blob: Blob, index: number, total: number) => { promise: Promise<void>; abort: () => void },
     options?: { prepared?: (text: string) => Promise<Blob | null> | undefined; signal?: AbortSignal; preserveWhole?: boolean; streamAudio?: boolean; enabled?: () => boolean; onPlayed?: (clip: Blob) => void; onStart?: (text: string) => void },
 ): { promise: Promise<Blob[]>; abort: () => void } {
     const controller = new AbortController();
@@ -652,12 +652,7 @@ export function playCallSpeech(
     options?.signal?.addEventListener("abort", abort, { once: true });
     if (options?.signal?.aborted) abort();
     const sentences = splitCallSpeech(text);
-    // Very long turns should not fan out into dozens of billable requests.
-    // Group adjacent sentences, with at most eight synthesis requests per turn.
-    const size = Math.max(1, Math.ceil(sentences.length / 8));
-    const grouped: string[] = [];
-    for (let i = 0; i < sentences.length; i += size) grouped.push(sentences.slice(i, i + size).join(" "));
-    const units = options?.preserveWhole ? [text].filter(t => t.trim()) : grouped;
+    const units = options?.preserveWhole ? [text].filter(t => t.trim()) : sentences;
     const ctx = options?.streamAudio && sentences.length <= 1 && !options.preserveWhole && config.provider === 'Minimax'
         && /^speech-2\.8-(hd|turbo)$/i.test(config.model?.trim() || '') ? getAudioContext() : null;
     const run = async () => {
@@ -703,9 +698,9 @@ export function playCallSpeech(
             if (options?.enabled && !options.enabled()) { abort(); throw new DOMException("播放已停止", "AbortError"); }
             return options?.prepared?.(unit) ?? synthesizeSpeech(unit, config, { signal });
         },
-        play: blob => {
+        play: (blob, index) => {
             if (options?.enabled && !options.enabled()) { abort(); throw new DOMException("播放已停止", "AbortError"); }
-            return play(blob);
+            return play(blob, index, units.length);
         },
         onPlayed: options?.onPlayed,
         onStart: options?.onStart,

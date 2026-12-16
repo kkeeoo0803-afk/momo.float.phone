@@ -1,4 +1,5 @@
 "use client";
+import { SttCorrectionEditor } from '@/components/chat/stt-correction-editor';
 import { useState } from 'react';
 import { isBinauralEnabled, setBinauralEnabled } from '@/lib/binaural';
 import { loadApiConfigs } from '@/lib/settings-storage';
@@ -22,6 +23,7 @@ export function CallSettingsPanel({value,onChange,auto,onAuto,close}: {value:Cal
         <label className="call-setting-row">通话模型<input placeholder="留空跟随接口" value={value.model} onChange={e=>patch({model:e.target.value})}/></label>
         <label className="call-setting-row">双耳空间音频<input type="checkbox" role="switch" checked={spatial} onChange={e=>{setSpatial(e.target.checked);setBinauralEnabled(e.target.checked);}}/></label>
         {toggle('流式回复','streaming')}{toggle('姓名识别增强','enhance')}{toggle('允许角色主动结束','proactive')}{toggle('角色字幕','subtitles')}
-        <p>用户请求结束或心跳轮次耗尽时，道别播放完成后挂断。空间音频沿用当前双耳设置。</p>
+        <SttCorrectionEditor/>
+        <p>角色决定何时再开口，也可以保持安静。轮次耗尽只暂停搭话，你开口后重新计数。空间音频沿用当前双耳设置。</p>
     </section></div>;
 }

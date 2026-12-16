@@ -1,5 +1,9 @@
 "use client";
-import { revealCallLines } from "@/lib/call-speech";
+import { correctRecognition } from '@/lib/stt-corrections';
+import { subscribeShellOverlayEvents } from '@/lib/shell-call-overlay';
+import { nextCallDelay } from '@/lib/call-response';
+import { cleanCallControls } from '@/lib/speech-text';
+import { routeSection, revealCallLines } from "@/lib/call-speech";
 
 import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
@@ -36,7 +40,7 @@ import { startIncomingCallVibration } from "@/lib/call-vibration";
 import { useCallScreenSounds } from "@/lib/chat-sound";
 import { CallMiniWindow } from "./call-mini-window";
 import { CallSubtitleItem, type CallSubtitleAction } from "./call-subtitle-item";
-import { type CallAutoChatConfig, MAX_TURNS_LIMIT, MIN_INTERVAL_SECONDS, loadCallAutoChatConfig, randomAutoChatDelaySeconds, saveCallAutoChatConfig } from "@/lib/call-auto-chat";
+import { type CallAutoChatConfig, MAX_TURNS_LIMIT, MIN_INTERVAL_SECONDS, loadCallAutoChatConfig, callDeadline, saveCallAutoChatConfig } from "@/lib/call-auto-chat";
 import { isShellEnvironment, stopShellCallOverlay } from "@/lib/shell-call-overlay";
 import { beginTurn, type TurnHandle } from "@/lib/turn-coordinator";
 import { useShellCallOverlay } from "./use-shell-call-overlay";
@@ -497,17 +501,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     // ── 自动搭话：安排下一次主动开口 ──────────────────
     //
-    // 每次角色说完（或空转一趟）都调一次：按配置在 [min, max] 里随机取间隔，
-    // 算出「下一次可开口的时刻」。真人是忽快忽慢的，固定节拍像定时器。
-    // 空转那几轮按翻倍惩罚（最多 4 倍），别让它在没人听时连珠炮。
-    const scheduleNextAutoChat = useCallback(() => {
-        const config = autoChatConfigRef.current;
-        if (!config.enabled) {
-            autoChatDeadlineRef.current = 0;
-            return;
-        }
-        const backoff = 1 + Math.min(emptyAutoTurnsRef.current, 3);
-        autoChatDeadlineRef.current = Date.now() + randomAutoChatDelaySeconds(config) * backoff * 1000;
+    const scheduleNextAutoChat = useCallback((delay = 0) => {
+        autoChatDeadlineRef.current = callDeadline(autoChatConfigRef.current, delay);
     }, []);
 
     // ── Full conversation turn ──────────────────────
@@ -584,7 +579,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 但字幕和 TTS 都要把标记剔掉（不然会念出「左耳右耳」）。
             const routeTag = takeRouteTag(cleanParts.join("\n"));
             const displayText = cleanCallDisplayText(routeTag.text);
-            const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(routeTag.text), true), turnNumber.current);
+            const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(routeTag.text, isBinauralEnabled())), true), turnNumber.current);
 
             if (!displayText) {
                 // 这轮角色没说出内容：下次等更久，避免空转连发
@@ -597,6 +592,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 带上 messageIds 与实际朗读文本：前者让长按菜单能改到真实记录，
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+            const translations = displayText.split('\n').filter(line => splitBilingualText(line));
             let paragraph = 0;
             let currentSubtitleId = subtitleId;
             const showSubtitle = (text: string) => {
@@ -621,13 +617,12 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             } else {
                 try {
                     const playback = playCallSpeech(speechText, voiceConfig,
-                        blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
+                        (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: turnSignal,
-                            onStart: text => showSubtitle(text === speechText ? displayText : text),
+                            onStart: text => { currentSubtitleId = paragraph === 0 ? subtitleId : `${subtitleId}-${paragraph}`; showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)); },
                         onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             prepared: text => prepared.get(session.contactId + "\n" + text.trim()),
                             streamAudio: streamOnline && !iosDevice && !isBinauralEnabled(),
-                            preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                             enabled: () => stateRef.current !== "ENDED",
                         });
                     audioAbortRef.current = playback.abort;
@@ -684,7 +679,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 onCallSentence: streamOnline && turnLanguages.output !== "en" ? text => {
                     if (stateRef.current === "ENDED" || turnSignal.aborted || failed) return;
                     const speakableText = splitCallResponse(text).text;
-                    if (speakableText) prefetch(speakableText, session.contactId);
+                    if (speakableText) prefetch(cleanCallControls(speakableText), session.contactId);
                     queue = queue.then(async () => {
                         if (failed || turnSignal.aborted || stateRef.current === "ENDED") return;
                         await deliver(text);
@@ -709,7 +704,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         if (stateRef.current !== "ENDED") {
                 turnAbortRef.current = null;
                 emptyAutoTurnsRef.current = 0;
-                scheduleNextAutoChat();
+                scheduleNextAutoChat(nextCallDelay(aiResponseText));
                 stateRef.current = "IDLE";
                 setCallState("IDLE");
             }
@@ -754,10 +749,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             return;
         }
         // 刚开启（或刚进通话）：从当下起算一个随机间隔
-        if (!autoChatDeadlineRef.current) {
-            autoChatDeadlineRef.current = Date.now() + randomAutoChatDelaySeconds(autoChatConfig) * 1000;
-        }
-        const timer = window.setInterval(() => {
+        const tick = () => {
             if (stateRef.current !== "IDLE") return;
             const limit = autoChatConfigRef.current.maxTurns;
             if (limit > 0 && autoTurnsRef.current >= limit) return;
@@ -770,8 +762,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             stt?.abort();
             setInterimText("");
             void runConversationTurn();
-        }, 1000);
-        return () => window.clearInterval(timer);
+        };
+        const timer = window.setInterval(tick, 1000);
+        const unsubscribe = subscribeShellOverlayEvents(event => { if (event.action === 'tick') tick(); });
+        return () => { window.clearInterval(timer); unsubscribe(); };
     }, [autoChatConfig, runConversationTurn]);
 
     // ── Auto-listen: 进入 IDLE 自动开始监听 ────────
@@ -790,6 +784,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             onInterim: (text) => {
                 if (sttRef.current !== stt || stateRef.current === "ENDED") return;
                 setInterimText(text);
+                                if (text.trim() && !interimTextRef.current) autoChatDeadlineRef.current = 0;
                 interimTextRef.current = text;
                 // 有中间结果 → 切到 USER_SPEAKING
                 if (stateRef.current === "IDLE") {
@@ -797,6 +792,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 }
             },
             onFinal: (text) => {
+                text = correctRecognition(text);
                 if (sttRef.current !== stt || stateRef.current === "ENDED") return;
                 sttRef.current = null;
                 if (text.trim()) {
@@ -838,7 +834,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 // 没有 finalText 也没有 no-speech → 用 interimRef 兜底
                 sttRef.current = null;
                 if (stateRef.current === "USER_SPEAKING" || stateRef.current === "IDLE") {
-                    const fallback = interimTextRef.current;
+                    const fallback = correctRecognition(interimTextRef.current);
                     if (fallback.trim()) {
                         runConversationTurn(fallback.trim());
                     } else {

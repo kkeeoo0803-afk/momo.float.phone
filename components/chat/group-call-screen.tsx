@@ -1,5 +1,8 @@
 "use client";
-import { revealCallLines } from "@/lib/call-speech";
+import { correctRecognition } from '@/lib/stt-corrections';
+import { nextCallDelay } from '@/lib/call-response';
+import { cleanCallControls } from '@/lib/speech-text';
+import { routeSection, revealCallLines } from "@/lib/call-speech";
 
 import { callReplyLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
@@ -141,7 +144,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const callDurationRef = useRef(0);
     // 自动搭话的通知口：runConversationTurn 定义在 useCallAutoChat 之前，
     // 用 ref 转发避开循环依赖
-    const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean) => void } | null>(null);
+    const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean, delay?: number) => void } | null>(null);
     const subtitleScrollRef = useCallSubtitles(subtitles, true, minimized);
     const messagesRef = useRef<ChatMessage[]>([]);
     const userNameRef = useRef<string>("你");
@@ -361,7 +364,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 // @面前→左耳→右耳：指定这句的走位，字幕/TTS 里剔掉标记
                 const routeTag = takeRouteTag(textParts.map(p => p.content).join("\n"));
                 const displayText = cleanCallDisplayText(routeTag.text);
-                const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(routeTag.text), true), turnNumber.current);
+                const speechText = limitEmotions.current(stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(routeTag.text, isBinauralEnabled())), true), turnNumber.current);
                 const voiceConfig = resolveVoiceConfig(r.characterId);
 
                 if (!displayText && !(statusPanel || innerMonologue)) return;
@@ -386,7 +389,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
 
                 if (!displayText) return;
-                let paragraph = 0;
+                const translations = displayText.split('\n').filter(line => splitBilingualText(line));
+            let paragraph = 0;
                 const showSubtitle = (text: string) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
                     const id = paragraph++ === 0 ? aiMsg.id : aiMsg.id + "-" + paragraph;
@@ -404,10 +408,9 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 } else {
                     try {
                         const playback = playCallSpeech(speechText, voiceConfig,
-                            blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
-                                preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
+                            (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                                 signal: controller.signal,
-                        onStart: text => showSubtitle(text === speechText ? displayText : text),
+                        onStart: text => showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)),
                         prepared: text => prepared.get(r.characterId + "\n" + text.trim()),
                         streamAudio: p.streaming && !iosDevice && !isBinauralEnabled(),
                         enabled: () => stateRef.current !== "ENDED",
@@ -451,7 +454,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
                     const speakableText = splitCallResponse(r.responseText).text;
-                    if (speakableText) prefetch(speakableText, r.characterId);
+                    if (speakableText) prefetch(cleanCallControls(speakableText), r.characterId);
                     published.set(index, (published.get(index) || "") + r.responseText);
                     queue = queue.then(async () => { if (!failed) await deliver(r); prepared.delete(r.characterId + "\n" + r.responseText.trim()); }).catch(error => { failed = error; });
                 } : undefined,
@@ -472,7 +475,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             if (stateRef.current !== "ENDED") {
                 // 先释放当前控制器，再让队列在 IDLE 时补发下一条。
                 generationRef.current = null;
-                autoChatNotifyRef.current?.assistantSpoke(true);
+                autoChatNotifyRef.current?.assistantSpoke(true, nextCallDelay(results.map(r => r.responseText).join('\n')));
                 stateRef.current = "IDLE";
                 setCallState("IDLE");
             }
@@ -508,10 +511,12 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
         const stt = createSTTSession({
             onInterim: (text) => {
                 setInterimText(text);
+                                if (text.trim() && !interimTextRef.current) autoChatNotifyRef.current?.userSpoke();
                 interimTextRef.current = text;
                 if (stateRef.current === "IDLE") setCallState("USER_SPEAKING");
             },
             onFinal: (text) => {
+                text = correctRecognition(text);
                 sttRef.current = null;
                 if (text.trim()) runConversationTurn(text.trim());
                 else { setInterimText(""); setCallState("IDLE"); }
@@ -531,7 +536,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             onEnd: () => {
                 sttRef.current = null;
                 if (stateRef.current === "USER_SPEAKING" || stateRef.current === "IDLE") {
-                    const fallback = interimTextRef.current;
+                    const fallback = correctRecognition(interimTextRef.current);
                     if (fallback.trim()) runConversationTurn(fallback.trim());
                     else { setInterimText(""); setCallState("IDLE"); }
                 }

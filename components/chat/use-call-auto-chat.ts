@@ -18,7 +18,7 @@ import {
     clearCallAutoChatStatusReader,
     loadCallAutoChatConfig,
     publishCallAutoChatStatus,
-    randomAutoChatDelaySeconds,
+    callDeadline,
     saveCallAutoChatConfig,
 } from "@/lib/call-auto-chat";
 import { ensureShellOverlayListener, subscribeShellOverlayEvents } from "@/lib/shell-call-overlay";
@@ -115,19 +115,8 @@ export function useCallAutoChat({
         events: eventsRef.current,
     }), [callStateRef]);
 
-    /**
-     * 安排下一次开口。
-     * 每次角色说完（或空转一趟）都调一次：按配置在 [min, max] 里随机取间隔，
-     * 真人是忽快忽慢的，固定节拍像定时器。空转那几轮按翻倍惩罚（最多 4 倍）。
-     */
-    const schedule = useCallback(() => {
-        const current = configRef.current;
-        if (!current.enabled) {
-            deadlineRef.current = 0;
-            return;
-        }
-        const backoff = 1 + Math.min(emptyTurnsRef.current, 3);
-        deadlineRef.current = Date.now() + randomAutoChatDelaySeconds(current) * backoff * 1000;
+    const schedule = useCallback((delay = 0) => {
+        deadlineRef.current = callDeadline(configRef.current, delay);
     }, []);
 
     /** 用户开口了：重新计数（上限按「你开口后」重新算） */
@@ -142,12 +131,12 @@ export function useCallAutoChat({
      * 角色说完一轮。
      * @param produced 这一轮是否真的说出了内容（false = 空转，下次等更久）
      */
-    const notifyAssistantSpoke = useCallback((produced: boolean) => {
+    const notifyAssistantSpoke = useCallback((produced: boolean, delay = 0) => {
         emptyTurnsRef.current = produced ? 0 : emptyTurnsRef.current + 1;
-        schedule();
+        schedule(delay);
         const next = deadlineRef.current
             ? `，下次等待 ${((deadlineRef.current - Date.now()) / 1000).toFixed(1)}s`
-            : "（未排期：开关关闭或通话已结束）";
+            : "（未排期，保持安静）";
         pushEvent(`角色开口一轮（${produced ? "有内容" : "空转"}）${next}`);
     }, [schedule]);
 
@@ -168,9 +157,7 @@ export function useCallAutoChat({
             || next.minSeconds !== before.minSeconds
             || next.maxSeconds !== before.maxSeconds
         ) {
-            deadlineRef.current = next.enabled
-                ? Date.now() + randomAutoChatDelaySeconds(next) * 1000
-                : 0;
+            deadlineRef.current = 0;
             pushEvent(
                 next.enabled
                     ? `设置变更：间隔 ${next.minSeconds}~${next.maxSeconds}s，`
@@ -196,16 +183,6 @@ export function useCallAutoChat({
         }
         // 登记状态读取器：挂在通话屏上的设置面板从这里读，不用改三个通话屏
         publishCallAutoChatStatus(buildStatus);
-        // 刚开启（或刚进通话）：从当下起算一个随机间隔
-        if (!deadlineRef.current) {
-            const firstDelay = randomAutoChatDelaySeconds(config);
-            deadlineRef.current = Date.now() + firstDelay * 1000;
-            pushEvent(
-                `心跳启动：首次等待 ${firstDelay.toFixed(1)}s`
-                + `（间隔 ${config.minSeconds}~${config.maxSeconds}s，`
-                + `上限 ${config.maxTurns > 0 ? `${config.maxTurns} 条` : "不限"}）`,
-            );
-        }
         tickedAtRef.current = Date.now();
         const tick = () => {
             tickedAtRef.current = Date.now();
@@ -233,7 +210,7 @@ export function useCallAutoChat({
                 return;
             }
             if (!deadline || Date.now() < deadline) {
-                reasonRef.current = "静默倒计时中";
+                reasonRef.current = deadline ? "静默倒计时中" : "等待你开口";
                 debugLog(`${head} → 等待中`);
                 return;
             }

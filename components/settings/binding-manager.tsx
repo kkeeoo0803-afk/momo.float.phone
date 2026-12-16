@@ -1,4 +1,5 @@
 "use client";
+import { SttCorrectionEditor } from '@/components/chat/stt-correction-editor';
 import { toCloudSttConfig } from "@/lib/stt-cloud";
 
 import { useState, useEffect, useContext, type CSSProperties } from "react";
@@ -1091,6 +1092,7 @@ export function BindingManager() {
                             </button>
                         </div>
                         {renderGlobalSlotCards()}
+                        <SttCorrectionEditor/>
                     </section>
 
                     <section className="flex flex-col gap-3">

@@ -176,7 +176,7 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                 aria-label="自动搭话设置"
                 title={
                     config.enabled
-                        ? `自动搭话：静默 ${config.minSeconds}~${config.maxSeconds} 秒随机开口`
+                        ? `自动搭话：静默 ${config.minSeconds}~${config.maxSeconds} 秒内由角色决定`
                         : "自动搭话：已关闭"
                 }
                 style={{
@@ -311,7 +311,7 @@ export function CallAutoChatControl({ config, onUpdate }: CallAutoChatControlPro
                     </div>
 
                     <div style={{ opacity: 0.62, lineHeight: 1.5 }}>
-                        静默时长在上下限之间随机取值；条数上限填 0 = 不限。你开口后重新计数。
+                        角色可决定等待时长或保持安静；条数上限填 0 = 不限。你开口后重新计数。
                     </div>
 
                     <div style={{ opacity: 0.5, lineHeight: 1.5 }}>

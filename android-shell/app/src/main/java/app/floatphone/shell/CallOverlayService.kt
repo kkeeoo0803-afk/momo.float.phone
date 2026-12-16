@@ -274,16 +274,20 @@ class CallOverlayService : Service() {
          * 就要变一次），为它排队一个 Service Intent 既慢又没必要。实例不在（没在通话）
          * 时静默忽略。
          */
-        fun updateCaption(id: String, text: String) {
+        fun updateCaption(id: String, text: String, sentenceId: String = "") {
             val service = liveInstance ?: return
             service.main.post {
-                if (id != service.currentCallId || service.caption == text) return@post
+                if (id != service.currentCallId) return@post
+                if (service.sentenceId == sentenceId && service.caption == text) return@post
+                service.sentenceId = sentenceId
                 service.caption = text
                 service.bubble?.apply {
+                    animate().cancel()
                     this.text = text.ifBlank { "通话中…" }
                     alpha = .45f
                     translationY = service.dp(4).toFloat()
-                    animate().alpha(1f).translationY(0f).setDuration(180).start()
+                    animate().alpha(1f).translationY(0f).setDuration(220)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
                 }
             }
         }
@@ -308,7 +312,7 @@ class CallOverlayService : Service() {
         /**
          * 浮窗「按住说话」转写结果回填（网页调 AndroidShell.setOverlayReplyDraft）。
          *
-         * 只写进输入框，不自动发送：转写难免有错字，用户得看一眼、改一改再发。
+         * 只接受当前录音的转写结果。
          * 返回 false 表示当前没有活着的浮窗实例（通话已结束）。
          */
         fun fillReplyError(message: String, id: String? = null): Boolean {
@@ -481,6 +485,7 @@ class CallOverlayService : Service() {
     private var charName = ""
     private var avatarUrl = ""
     private var metaText = ""
+    private var sentenceId = ""
     private var caption = ""
     private var bubble: TextView? = null
     private var currentCallId = ""
@@ -527,6 +532,7 @@ class CallOverlayService : Service() {
                 if (currentCallId != nextId) {
                     if (collapsedToEdge) setEdgeCollapsed(false)
                     removeReplyBar()
+                    sentenceId = ""
                     caption = ""
                     bubble?.text = "通话中…"
                 }
@@ -712,7 +718,6 @@ class CallOverlayService : Service() {
     /** 浮窗是否应该可见。预热时窗口已建好但先藏着，真正的显隐由它决定，
      *  这样「切后台」与「建窗口」两条时序谁先到都不会错。 */
     private var overlayVisible = false
-    private var glassImage: ImageView? = null
     private var bgImage: ImageView? = null
     private var nameView: TextView? = null
     private var metaView: TextView? = null
@@ -727,7 +732,7 @@ class CallOverlayService : Service() {
     private var replySend: Button? = null
     private var replyMic: Button? = null
     private var replyClose: Button? = null
-    // 实时识别只写草稿。无系统服务时使用网页配置的录音识别。
+    // 实时识别先预览，最终结果交网页纠错。无系统服务时使用网页配置的录音识别。
     private var liveSpeech: SpeechRecognizer? = null
     private var draftBefore = ""
     private var preferRecorder = false
@@ -766,8 +771,15 @@ class CallOverlayService : Service() {
                 override fun onPartialResults(partialResults: Bundle?) = preview(partialResults)
                 override fun onResults(results: Bundle?) {
                     if (session !== liveSpeech) return
-                    preview(results)
+                    val finalText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                     stopLive()
+                    replyInput?.setText(draftBefore)
+                    if (finalText.isBlank()) { toast("没听清，请重试"); return }
+                    micId = java.util.UUID.randomUUID().toString()
+                    micAwaitReply = true
+                    ShellBus.dispatchOverlayEvent("dictate", JSONObject().put("recordingId", micId)
+                        .put("transcript", finalText).put("callId", currentCallId))
+                    main.postDelayed(micReplyTimeout, 15000L)
                 }
                 override fun onError(error: Int) {
                     if (session !== liveSpeech) return
@@ -962,14 +974,6 @@ class CallOverlayService : Service() {
         layout.removeAllViews()
         layout.background = null
         layout.clipToOutline = false
-        val glass = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        if (Build.VERSION.SDK_INT >= 31) {
-            glass.alpha = .14f
-            val radius = dp(22).toFloat()
-            glass.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP))
-            layout.addView(glass, FrameLayout.LayoutParams(-1, -1))
-        }
-        glassImage = glass
         bgImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF444444.toInt()) }
@@ -995,9 +999,11 @@ class CallOverlayService : Service() {
             ellipsize = TextUtils.TruncateAt.END
             background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(0xB820242C.toInt()) }
         }
+        nameView?.setShadowLayer(5f, 0f, 1f, Color.BLACK)
+        metaView?.setShadowLayer(5f, 0f, 1f, Color.BLACK)
         info.addView(nameView)
         info.addView(metaView)
-        info.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        info.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
         layout.addView(info, FrameLayout.LayoutParams(-1, -1))
 
         // 左上角「待发 N」角标。
@@ -1073,7 +1079,6 @@ class CallOverlayService : Service() {
         nameView?.text = charName.ifBlank { "通话" }
         renderMeta()
         val bitmap = avatarBitmap
-        glassImage?.setImageBitmap(bitmap)
         if (bitmap != null) {
             bgImage?.setImageBitmap(bitmap)
         } else {
@@ -1574,7 +1579,7 @@ class CallOverlayService : Service() {
         replyMic?.text = ""
     }
 
-    /** 网页转写完成后的回填：只写进输入框，不自动发送。 */
+    /** 网页纠错完成后追加识别结果并发送。 */
     private fun applyReplyDraft(text: String) {
         micAwaitReply = false
         main.removeCallbacks(micReplyTimeout)

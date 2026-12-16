@@ -1,4 +1,5 @@
 "use client";
+import { correctRecognition } from '@/lib/stt-corrections';
 
 // 安卓壳「通话浮窗」的接线钩子：把某个通话屏接到原生浮窗上。
 //
@@ -165,7 +166,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
 
     useEffect(() => {
         if (!supported || !params.active || !pageHidden) return;
-        const sync = () => updateShellCallCaption(callIdRef.current, params.caption || "");
+        const sync = () => updateShellCallCaption(callIdRef.current, params.caption || "", params.captionId);
         sync();
         const retry = window.setTimeout(sync, 450);
         return () => window.clearTimeout(retry);
@@ -233,7 +234,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                     pending = { id, controller };
                     const valid = () => !controller.signal.aborted && handlersRef.current.active
                         && (!event.callId || event.callId === callIdRef.current);
-                    void transcribeOverlayAudio(event.audio || "", event.mime || "audio/mp4", controller.signal, handlers.characterId)
+                    void (event.transcript ? Promise.resolve(correctRecognition(event.transcript)) : transcribeOverlayAudio(event.audio || "", event.mime || "audio/mp4", controller.signal, handlers.characterId))
                         .then(text => { if (valid()) finishOverlayTranscript(id, text); })
                         .catch(error => { if (valid()) finishOverlayTranscript(id, "", error instanceof Error ? error.message : "语音转写失败"); });
                     return;

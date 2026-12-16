@@ -1,3 +1,4 @@
+import { correctRecognition } from '@/lib/stt-corrections';
 // lib/stt-cloud.ts — 云端语音识别（按住说话）
 //
 // 非 iOS 设备的通话不再依赖浏览器 Web Speech API（国内安卓基本不可用，且持续
@@ -90,7 +91,7 @@ export async function transcribeBoundRecording(blob: Blob, signal: AbortSignal, 
     const config = selected ? toCloudSttConfig(loadVoiceConfigs().find(item => item.id === selected)) : null;
     if (!config) throw new Error("已录音，请在绑定设置中选择可用的「语音转文字」方案");
     try {
-        const text = await transcribeAudioBlob(blob, config, signal, language);
+        const text = correctRecognition(await transcribeAudioBlob(blob, config, signal, language));
         if (!text.trim()) throw new Error("未识别到文字");
         return text.trim();
     } catch (e) {

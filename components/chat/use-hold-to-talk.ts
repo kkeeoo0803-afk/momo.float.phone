@@ -1,4 +1,5 @@
 "use client";
+import { correctRecognition } from '@/lib/stt-corrections';
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSTTSession, type STTSession } from "@/lib/stt-service";
@@ -84,6 +85,7 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
                 let last = "";
                 const complete = (text: string) => {
                     if (current.current !== press) return;
+                    text = correctRecognition(text);
                     cancel(text.trim() ? "" : "没听清，请重试");
                     if (text.trim()) press.options.onTranscript(text.trim());
                 };

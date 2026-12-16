@@ -65,7 +65,7 @@ export async function playCallSpeechUnits<T>(options: {
     units: string[];
     signal: AbortSignal;
     synthesize: (text: string, signal: AbortSignal) => Promise<T | null>;
-    play: (clip: T) => Playback;
+    play: (clip: T, index: number) => Playback;
     onPlayed?: (clip: T) => void;
     onStart?: (text: string) => void;
 }): Promise<T[]> {
@@ -90,7 +90,7 @@ export async function playCallSpeechUnits<T>(options: {
         const result = await pending!;
         if (!result.ok) throw result.error;
         check();
-        const playback = options.play(result.value);
+        const playback = options.play(result.value, i);
         options.onStart?.(units[i]);
         const cancelPlayback = () => playback.abort();
         signal.addEventListener("abort", cancelPlayback, { once: true });
@@ -156,6 +156,7 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
 /** Split ordinary speech sentence-by-sentence without breaking protocol/action blocks. */
 export function callReplyLines(text: string): string[] {
     const source = text.trim();
+    if (source.includes('|')) return [source];
     if (!source) return [];
     // Rich tags, paired translations and spatial instructions must remain whole;
     // parsing their payload as plain sentences can change their meaning or playback.
@@ -179,4 +180,11 @@ export async function revealCallLines(text: string, show: (text: string) => void
         if (!current()) return;
         show(lines[i]);
     }
+}
+
+/** Adjacent clips share the endpoint, without replaying the entire route. */
+export function routeSection<T>(route: T[], index: number, total: number) {
+    if (total <= 1 || route.length <= 1) return route;
+    const at = (i: number) => Math.round((route.length - 1) * i / total);
+    return route.slice(at(index), at(index + 1) + 1);
 }

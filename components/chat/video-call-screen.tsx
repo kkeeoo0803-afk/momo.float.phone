@@ -1,5 +1,8 @@
 "use client";
-import { revealCallLines } from "@/lib/call-speech";
+import { correctRecognition } from '@/lib/stt-corrections';
+import { nextCallDelay } from '@/lib/call-response';
+import { cleanCallControls } from '@/lib/speech-text';
+import { routeSection, revealCallLines } from "@/lib/call-speech";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -161,7 +164,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     const callDurationRef = useRef(0);
     // 自动搭话的通知口：runConversationTurn 定义在 useCallAutoChat 之前，
     // 用 ref 转发避开循环依赖（hook 在下面登记，不参与渲染）
-    const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean) => void } | null>(null);
+    const autoChatNotifyRef = useRef<{ userSpoke: () => void; assistantSpoke: (produced: boolean, delay?: number) => void } | null>(null);
     const _initUi = resolveUserIdentity(session.contactId, "chat");
     const userNameRef = useRef<string>(_initUi?.name || "你");
     const userAvatarRef = useRef<string | null>(resolveChatUserAvatar(session, _initUi?.avatarUrl) || null);
@@ -530,11 +533,11 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             // @面前→左耳→右耳：指定这句的走位，字幕/TTS 里剔掉标记
             const routeTag = takeRouteTag(cleanParts.join("\n"));
             const displayText = cleanCallDisplayText(routeTag.text);
-            const speechText = stripActionsForSpeech(stripBilingualForSpeech(routeTag.text), true);
+            const speechText = stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(routeTag.text, isBinauralEnabled())), true);
 
             if (!displayText) {
                 // 这轮角色没说出内容：通知自动搭话下次等更久，避免空转连发
-                autoChatNotifyRef.current?.assistantSpoke(false);
+                autoChatNotifyRef.current?.assistantSpoke(false, nextCallDelay(aiResponseText));
                 setCallState("IDLE");
                 return;
             }
@@ -545,6 +548,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             const voiceConfig = resolveVoiceConfig(session.contactId);
             const turn = callTurnRef.current;
             const current = () => stateRef.current !== "ENDED" && callTurnRef.current === turn && !turn?.signal.aborted;
+            const translations = displayText.split('\n').filter(line => splitBilingualText(line));
             let paragraph = 0;
             let currentSubtitleId = subtitleId;
             const showSubtitle = (text: string) => {
@@ -565,11 +569,10 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             } else {
                 try {
                     const playback = playCallSpeech(speechText, voiceConfig,
-                        blob => playCallAudio(blob, routeTag.route, routeTag.near, routeTag.points), {
+                        (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: callTurnRef.current?.signal,
-                            onStart: showSubtitle,
+                            onStart: text => showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)),
                             onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
-                            preserveWhole: Boolean(routeTag.route?.length || routeTag.points?.length),
                             enabled: () => stateRef.current !== "ENDED" && !isSpeakerMutedRef.current,
                         });
                     audioAbortRef.current = playback.abort;
@@ -605,7 +608,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
 
             if (stateRef.current !== "ENDED") {
                 // 说完一轮：安排下一次自动搭话
-                autoChatNotifyRef.current?.assistantSpoke(true);
+                autoChatNotifyRef.current?.assistantSpoke(true, nextCallDelay(aiResponseText));
                 setCallState("IDLE");
             }
         } catch (error: unknown) {
@@ -630,10 +633,12 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
 
         const stt = createSTTSession({
             onInterim: (text) => {
-                setInterimText(text); interimTextRef.current = text;
+                setInterimText(text);                 if (text.trim() && !interimTextRef.current) autoChatNotifyRef.current?.userSpoke();
+                interimTextRef.current = text;
                 if (stateRef.current === "IDLE") setCallState("USER_SPEAKING");
             },
             onFinal: (text) => {
+                text = correctRecognition(text);
                 sttRef.current = null;
                 if (text.trim()) runConversationTurn(text.trim());
                 else { setInterimText(""); setCallState("IDLE"); }
@@ -653,7 +658,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             onEnd: () => {
                 sttRef.current = null;
                 if (stateRef.current === "USER_SPEAKING" || stateRef.current === "IDLE") {
-                    const fallback = interimTextRef.current;
+                    const fallback = correctRecognition(interimTextRef.current);
                     if (fallback.trim()) runConversationTurn(fallback.trim());
                     else { setInterimText(""); setCallState("IDLE"); }
                 }
