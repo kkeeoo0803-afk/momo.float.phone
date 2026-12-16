@@ -42,6 +42,7 @@ type UseShellCallOverlayParams = {
     getDuration: () => number;
     /** 原生浮窗里的快捷回复：应与界面输入走同一条通路 */
     onReply: (text: string) => void;
+    onShot?: (valid: () => boolean) => Promise<void>;
     onHangup: () => void;
     onRestore?: () => void;
     /** 原生计时校准（调用方应只前进不后退） */
@@ -107,7 +108,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                 const allowed = startShellCallOverlay({
                     name: handlers.name,
                     avatar: handlers.avatar,
-                    meta: [handlers.label, "{{time}}"],
+                    meta: [],
                     callId: callIdRef.current,
                     elapsedSeconds: handlers.getDuration(),
                 });
@@ -128,8 +129,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
             const allowed = startShellCallOverlay({
                 name: handlers.name,
                 avatar: handlers.avatar,
-                // {{time}} 交给原生替换成它自己维护的计时：WebView 被冻结也不停
-                meta: [handlers.label, "{{time}}"],
+                meta: [],
                 callId: callIdRef.current,
                 // 带上网页已通话秒数，否则原生从 0 起数，两边时长对不上
                 elapsedSeconds: handlers.getDuration(),
@@ -160,7 +160,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
         updateShellCallOverlay({
             name: params.name,
             avatar: params.avatar,
-            meta: [params.label, "{{time}}"],
+            meta: [],
         });
     }, [supported, supportsPrewarm, params.active, params.name, params.avatar, params.label]);
 
@@ -197,7 +197,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
             updateShellCallOverlay({
                 name: handlers.name,
                 avatar: handlers.avatar,
-                meta: [handlers.label, "{{time}}"],
+                meta: [],
                 elapsedSeconds: handlers.getDuration(),
             });
         }, 10000);
@@ -209,11 +209,24 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
         if (!supported) return;
         ensureShellOverlayListener();
         let pending: { id?: string; controller: AbortController } | undefined;
+        let alive = true;
+        let busy = false;
+        let lastShot = 0;
         const unsubscribe = subscribeShellOverlayEvents((event) => {
             // 只认当前这一通的事件，换通话后旧事件丢弃
             if (event.callId && event.callId !== callIdRef.current) return;
             const handlers = handlersRef.current;
             switch (event.action) {
+                case "callShot": {
+                    const stamp = Number(event.text);
+                    if (!handlers.active || !handlers.onShot || event.callId !== callIdRef.current || busy ||
+                        !Number.isFinite(stamp) || stamp <= lastShot || Math.abs(Date.now() - stamp) > 3000) return;
+                    lastShot = stamp;
+                    busy = true;
+                    void handlers.onShot(() => alive && handlersRef.current.active && handlersRef.current.characterId === handlers.characterId)
+                        .finally(() => { busy = false; });
+                    return;
+                }
                 case "reply": {
                     const text = (event.text || "").trim();
                     if (text) handlers.onReply(text);
@@ -253,7 +266,11 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                     return;
             }
         });
-        return () => { pending?.controller.abort(); unsubscribe(); };
+        return () => {
+            alive = false;
+            pending?.controller.abort();
+            unsubscribe();
+        };
     }, [supported, params.active]);
 
     // 卸载时收掉浮窗

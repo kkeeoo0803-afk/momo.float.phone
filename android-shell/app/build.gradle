@@ -50,8 +50,8 @@ android {
         // 1.0.35：后台心跳——App 退后台时原生线程每 3 秒敲一次网页（shell-bg-tick），
         //         页面据此补跑追发轮询，浮窗挂着也能按设定延迟发出角色消息。
         // 1.0.39：通话小窗向屏幕两侧拖动收起，点击把手恢复原尺寸。
-        versionCode 39
-        versionName "1.0.40"
+        versionCode 41
+        versionName "1.0.42"
         buildConfigField "String", "SITE_URL", "\"${siteUrl}\""
     }
 

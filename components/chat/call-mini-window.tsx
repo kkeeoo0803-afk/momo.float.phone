@@ -350,7 +350,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
 
     const captionLines = activeCaption?.trim()
         ? [activeCaption.trim()]
-        : splitCallSpeech(caption || "").slice(-4);
+        : splitCallSpeech(caption || "").slice(-1);
 
     const node = (
         <div
@@ -400,7 +400,6 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
             ) : (
                 <div className="mini-call-card">
                     <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
-                    <small>{meta?.filter(Boolean).join(" · ").replace(/\b(?:语音|视频)?通话\s*·?\s*/g, "")}</small>
                     <div className="mini-call-lines" aria-live="polite">
                         {captionLines.length ? captionLines.map((line, index) => (
                             <div className="mini-call-line" key={`${captionId}-${index}-${line}`}>{line}</div>

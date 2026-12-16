@@ -19,6 +19,8 @@ import { useEffect, useState } from "react";
 
 type ShellBridgeLike = {
     getVersion?: () => string;
+    setCallSpeakerphone?: (enabled: boolean) => boolean;
+    isCallSpeakerphoneOn?: () => boolean;
     canDrawOverlay?: () => boolean;
     requestOverlayPermission?: () => void;
     startCallOverlay?: (name: string, avatar: string, meta: string, callId: string, elapsedSeconds: number) => boolean;
@@ -46,7 +48,7 @@ type ShellBridgeLike = {
 };
 
 /** 原生浮窗事件 */
-export type ShellOverlayAction = "restore" | "hangup" | "reply" | "tick" | "dictate" | "cancelDictate" | "needPermission" | "accessibility" | "foregroundApp" | "screenshot" | "checkIn" | "userReply";
+export type ShellOverlayAction = "callShot" | "restore" | "hangup" | "reply" | "tick" | "dictate" | "cancelDictate" | "needPermission" | "accessibility" | "foregroundApp" | "screenshot" | "checkIn" | "userReply";
 
 export type ShellOverlayEvent = {
     action: ShellOverlayAction;

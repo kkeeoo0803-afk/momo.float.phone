@@ -2048,6 +2048,38 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
     /** 暴露给网页的原生桥（网页侧可用 window.AndroidShell 特性检测壳环境）。 */
     inner class ShellBridge {
 
+        @JavascriptInterface
+        fun setCallSpeakerphone(enabled: Boolean): Boolean {
+            if (!isTrustedShellPage()) return false
+            val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val device = manager.availableCommunicationDevices.firstOrNull {
+                        if (enabled) it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                        else it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    } ?: manager.availableCommunicationDevices.firstOrNull {
+                        !enabled && it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                    } ?: return false
+                    manager.setCommunicationDevice(device)
+                } else {
+                    @Suppress("DEPRECATION")
+                    manager.isSpeakerphoneOn = enabled
+                    true
+                }
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun isCallSpeakerphoneOn(): Boolean {
+            val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                manager.communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            } else {
+                @Suppress("DEPRECATION")
+                manager.isSpeakerphoneOn
+            }
+        }
+
         /**
          * blob 导出：页把整段内容切成小块推上来，壳子接一块写一块。
          * 返回值约定："ok" 继续推，其他值页侧直接停手。

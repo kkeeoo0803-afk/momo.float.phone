@@ -42,6 +42,9 @@ import { CallMiniWindow } from "./call-mini-window";
 import { CallSubtitleItem, type CallSubtitleAction } from "./call-subtitle-item";
 import { type CallAutoChatConfig, MAX_TURNS_LIMIT, MIN_INTERVAL_SECONDS, loadCallAutoChatConfig, callDeadline, saveCallAutoChatConfig } from "@/lib/call-auto-chat";
 import { isShellEnvironment, stopShellCallOverlay } from "@/lib/shell-call-overlay";
+import { captureAndStoreScreenshot } from "@/lib/screenshot/engine";
+import { sendShellNotification } from "@/lib/shell-notify";
+import { loadChatSessions } from "@/lib/chat-storage";
 import { beginTurn, type TurnHandle } from "@/lib/turn-coordinator";
 import { useShellCallOverlay } from "./use-shell-call-overlay";
 import { callLanguageNote, type CallLanguages } from "@/lib/call-languages";
@@ -145,6 +148,16 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
+    const [isSpeakerOn, setIsSpeakerOn] = useState(() => {
+        if (typeof window === "undefined") return false;
+        if (isShellEnvironment()) {
+            const shell = (window as Window & { AndroidShell?: { isCallSpeakerphoneOn?: () => boolean } }).AndroidShell;
+            return shell?.isCallSpeakerphoneOn?.() ?? true;
+        }
+        return false;
+    });
+    const speakerSinkRef = useRef<MediaDeviceInfo | null>(null);
+    const previousSinkRef = useRef<string | null>(null);
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
     const [typedText, setTypedText] = useState("");
     const [callStreaming, setCallStreaming] = useState(() => loadCallPreferences().streaming);
@@ -264,6 +277,42 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const stop = startIncomingCallVibration();
         return stop;
     }, [initiator, callState]);
+
+    const handleSpeakerToggle = useCallback(async () => {
+        const next = !isSpeakerOn;
+        try {
+            if (isShellEnvironment()) {
+                const shell = (window as Window & { AndroidShell?: { setCallSpeakerphone?: (enabled: boolean) => boolean } }).AndroidShell;
+                if (!shell?.setCallSpeakerphone?.(next)) throw new Error("扬声器切换失败，请检查手机音频设备");
+            } else {
+                const videoElements = Array.from(document.querySelectorAll("video,audio")) as Array<HTMLVideoElement | HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }>;
+                const audioContext = typeof AudioContext !== "undefined" ? new AudioContext() : null;
+                if (audioContext && audioContext.state === "suspended") await audioContext.resume();
+                if (typeof navigator !== "undefined" && "mediaDevices" in navigator && "selectAudioOutput" in navigator.mediaDevices) {
+                    const currentId = videoElements.find(item => "sinkId" in item)?.sinkId || "";
+                    const sink = await (navigator.mediaDevices as MediaDevices & { selectAudioOutput: (options?: { deviceId?: string }) => Promise<MediaDeviceInfo> }).selectAudioOutput({ deviceId: next ? undefined : previousSinkRef.current || undefined });
+                    if (!sink) throw new Error("没有选择音频输出设备");
+                    for (const media of videoElements) {
+                        if ("setSinkId" in media) await media.setSinkId(next ? sink.deviceId : previousSinkRef.current || "");
+                    }
+                    if (next) { previousSinkRef.current = currentId || null; speakerSinkRef.current = sink; }
+                } else if (typeof navigator !== "undefined" && "mediaDevices" in navigator && typeof (HTMLMediaElement.prototype as HTMLMediaElement & { setSinkId?: unknown }).setSinkId === "function") {
+                    const outputs = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "audiooutput");
+                    const target = outputs.find(device => /speaker|扬声器|built.?in|default/i.test(device.label)) || outputs.at(-1);
+                    if (!target) throw new Error("当前浏览器没有可切换的扬声器设备");
+                    if (next) previousSinkRef.current = videoElements.find(item => "sinkId" in item)?.sinkId || null;
+                    for (const media of videoElements) if ("setSinkId" in media) await media.setSinkId(next ? target.deviceId : previousSinkRef.current || "");
+                    speakerSinkRef.current = target;
+                } else {
+                    throw new Error("当前浏览器不支持切换扬声器，请在系统音频菜单中选择输出设备");
+                }
+            }
+            setIsSpeakerOn(next);
+        } catch (error) {
+            if (isShellEnvironment()) setIsSpeakerOn(false);
+            sendShellNotification("通话音频", error instanceof Error ? error.message : "扬声器切换失败", null, null);
+        }
+    }, [isSpeakerOn]);
 
     // Pause WeChat keep-alive while the call holds the mic/audio; restore on exit.
     useEffect(() => {
@@ -1163,6 +1212,25 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const caption = latestLine?.text || "";
     const overlayAvatar = resolveChatCharacterAvatar(character) || null;
     const shellOverlay = useShellCallOverlay({
+        onShot: async valid => {
+            const notify = (text: string) => sendShellNotification("通话截图", text, null, null);
+            const current = () => valid() && stateRef.current !== "ENDED" && stateRef.current !== "CONNECTING" &&
+                loadChatSessions().some(item => item.id === session.id && !item.isGroup && item.contactId === session.contactId);
+            try {
+                if (!current()) return;
+                const shot = await captureAndStoreScreenshot({ silent: true });
+                if (!shot.ok) { notify(shot.reason); return; }
+                if (!current()) { notify("通话已变化，截图未发送"); return; }
+                const image = pushChatMessage({ sessionId: session.id, role: "user", content: "", origin: "call",
+                    mediaType: "image", mediaUrl: shot.record.ref, mediaData: { screenshotShot: true, label: "通话中分享的截图" } });
+                messagesRef.current = [...messagesRef.current, image];
+                window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
+                const status = replyQueue.submit("", "用户刚分享了屏幕截图，请根据实际收到的图片自然回应，看不到时请直说。");
+                notify(status === "rejected" ? "截图已加入会话，未能请求回复"
+                    : status === "queued" ? "截图已加入与" + displayName + "的通话，正在排队等待回复"
+                    : "截图已加入与" + displayName + "的通话");
+            } catch { notify("截图处理失败，请检查会话记录"); }
+        },
         caption,
         captionId: latestLine?.id,
         active: callState !== "CONNECTING" && callState !== "ENDED",
@@ -1264,7 +1332,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 activeCaption={caption}
                 captionId={latestLine?.id}
                 title={displayName}
-                meta={[formatTime(callDuration)]}
+                meta={[]}
                 ariaLabel={`返回与${displayName}的语音通话`}
                 onRestore={onRestore}
                 // 长按小窗就地回复，不必先跳回通话界面
@@ -1276,7 +1344,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
     return (
         <div
-            className="call-voice-modern absolute inset-0 z-[100] flex flex-col text-white overflow-hidden call-bg-default call-keyboard-shift"
+            className="voice-private call-voice-modern absolute inset-0 z-[100] flex flex-col text-white overflow-hidden call-bg-default call-keyboard-shift"
             style={bgImageResolved ? { ...keyboardOffsetStyle, background: `url(${bgImageResolved}) center/cover no-repeat` } : keyboardOffsetStyle}
         >
             {/* Dark overlay for readability */}
@@ -1336,23 +1404,9 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             <button className="call-settings-open" onClick={()=>setShowSettings(true)} aria-label="通话设置">⚙</button>
 
             {/* Content wrapper — force white text so themes don't override call UI */}
-            <div className="voicecall-controls gcall-body">
-                {/* Top: Duration + Status */}
-                <div className="gcall-topbar">
-                    <div className="gcall-topbar-title">
-                        {displayName}
-                    </div>
-                    <div
-                        className="gcall-topbar-sub"
-                        {...(callState === "CONNECTING" || callState === "PROCESSING" ? { "data-anim": "" } : {})}
-                    >
-                        {callState !== "CONNECTING" && callState !== "ENDED" ? `${formatTime(callDuration)} · ` : ""}
-                        {stateLabel()}
-                    </div>
-                </div>
-
+            <div className="voicecall-controls gcall-body voice-solo">
                 {/* Center: Avatar + connecting ring */}
-                <div className="flex-none flex justify-center items-center pt-[30px] pb-5">
+                <div className="voice-profile flex justify-center items-center">
                     <div className="relative flex items-center justify-center">
                         <div
                             className="voicecall-avatar"
@@ -1391,8 +1445,18 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     </div>
                 </div>
 
-                <div className="text-center ts-18 font-semibold mb-2">
-                    {displayName}
+                {/* Name and call status */}
+                <div className="gcall-topbar">
+                    <div className="gcall-topbar-title">
+                        {displayName}
+                    </div>
+                    <div
+                        className="gcall-topbar-sub"
+                        {...(callState === "CONNECTING" || callState === "PROCESSING" ? { "data-anim": "" } : {})}
+                    >
+                        {callState !== "CONNECTING" && callState !== "ENDED" ? `${formatTime(callDuration)} · ` : ""}
+                        {stateLabel()}
+                    </div>
                 </div>
 
                 {/* Subtitle area — top fade via mask */}
@@ -1449,23 +1513,24 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                             onSelect: () => handleDeleteSubtitle(sub),
                         });
                         return (
-                            <CallSubtitleItem
-                                key={sub.id}
-                                role={sub.role}
-                                text={sub.text}
-                                bilingualClassName="call-subtitle-bilingual"
-                                defaultExpanded={session.collapseBilingualTranslation !== false ? false : true}
-                                onReplay={isAssistant ? () => { void handleReplaySubtitle(sub); } : undefined}
-                                replaying={replayingId === sub.id}
-                                actions={actions}
-                                onEditSubmit={(next) => handleEditSubtitle(sub, next)}
-                            />
+                            <div key={sub.id} className="voice-caption-row">
+                                <CallSubtitleItem
+                                    role={sub.role}
+                                    text={sub.text}
+                                    bilingualClassName="call-subtitle-bilingual"
+                                    defaultExpanded={session.collapseBilingualTranslation !== false ? false : true}
+                                    onReplay={isAssistant ? () => { void handleReplaySubtitle(sub); } : undefined}
+                                    replaying={replayingId === sub.id}
+                                    actions={actions}
+                                    onEditSubmit={(next) => handleEditSubtitle(sub, next)}
+                                />
+                            </div>
                         );
                     })}
 
                     {/* Interim STT text */}
                     {interimText && callState === "USER_SPEAKING" && (
-                        <div className="call-subtitle" data-interim="">
+                        <div className="voice-caption-row" data-interim="">
                             {interimText}
                         </div>
                     )}
@@ -1524,135 +1589,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     </div>
                 )}
 
-                {/* Bottom controls */}
-                <div
-                    className="call-primary-controls flex justify-center items-center gap-[40px] p-5"
-                    style={{ paddingBottom: "max(30px, env(safe-area-inset-bottom))" }}
-                >
-                    {callState !== "ENDED" && callState !== "CONNECTING" ? androidTextInputOnly ? (
-                        <button
-                            onClick={handleHangup}
-                            className="ui-call-btn ui-call-btn-danger"
-                            aria-label="挂断"
-                        >
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                                <line x1="23" y1="1" x2="1" y2="23" />
-                            </svg>
-                        </button>
-                    ) : (
-                        <>
-                            {/* Mute button */}
-                            <button
-                                aria-label={isMuted ? "取消静音" : "静音"}
-                                onClick={() => { captureRef.current?.abort(); setIsMuted(!isMuted); }}
-                                className="ui-call-btn ui-call-btn-muted"
-                                {...(isMuted ? { "data-checked": "" } : {})}
-                            >
-                                {isMuted ? (
-                                    /* Muted: mic with diagonal */
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <line x1="1" y1="1" x2="23" y2="23" />
-                                        <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
-                                        <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .76-.13 1.48-.35 2.15" />
-                                        <line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" />
-                                    </svg>
-                                ) : (
-                                    /* Active mic */
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                                        <line x1="12" y1="19" x2="12" y2="22" />
-                                    </svg>
-                                )}
-                            </button>
-
-                            {/* Mic button — input mode toggle with voice-state indicator */}
-                            <button
-                                onClick={handleInputModeToggle}
-                                className="ui-call-mic ui-call-mic-lg"
-                                data-state={
-                                    inputMode === "text" ? "text"
-                                        : callState === "USER_SPEAKING" ? "speaking"
-                                        : callState === "IDLE" ? (isMuted ? "idle-muted" : "idle")
-                                        : "busy"
-                                }
-                                aria-label={androidTextInputOnly ? "文字输入" : inputMode === "voice" ? "切换到文字输入" : "切换到语音输入"}
-                                title={androidTextInputOnly ? "安卓浏览器使用文字输入" : inputMode === "voice" ? "切换到文字输入" : "切换到语音输入"}
-                            >
-                                {inputMode === "text" ? (
-                                    <span className="ui-call-input-text-icon">Aa</span>
-                                ) : (
-                                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                                        <line x1="12" y1="19" x2="12" y2="22" />
-                                    </svg>
-                                )}
-                            </button>
-
-                            {/* Hangup button */}
-                            <button
-                                onClick={handleHangup}
-                                className="ui-call-btn ui-call-btn-danger"
-                            >
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                                    <line x1="23" y1="1" x2="1" y2="23" />
-                                </svg>
-                            </button>
-                        </>
-                    ) : callState === "CONNECTING" && initiator === "character" ? (
-                        /* Incoming call: accept + decline */
-                        <>
-                            <button
-                                onClick={() => {
-                                    pushChatMessage({
-                                        sessionId: session.id,
-                                        role: "user",
-                                        content: `[我拒绝了语音通话]`,
-                                    });
-                                    onEnd();
-                                }}
-                                className="ui-call-btn ui-call-btn-danger"
-                            >
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                                    <line x1="23" y1="1" x2="1" y2="23" />
-                                </svg>
-                            </button>
-                            <button
-                                onClick={() => setCallState("IDLE")}
-                                className="ui-call-btn ui-call-btn-success"
-                            >
-                                {/* Phone pick-up icon */}
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                                </svg>
-                            </button>
-                        </>
-                    ) : callState === "CONNECTING" ? (
-                        /* User-initiated: show cancel only */
-                        <button
-                            onClick={() => {
-                                pushChatMessage({
-                                    sessionId: session.id,
-                                    role: "user",
-                                    content: `[我取消了语音通话]`,
-                                });
-                                onEnd();
-                            }}
-                            className="ui-call-btn ui-call-btn-danger"
-                        >
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                                <line x1="23" y1="1" x2="1" y2="23" />
-                            </svg>
-                        </button>
-                    ) : (
-                        /* ENDED state: show nothing, will auto-close */
-                        <div className="ts-14 opacity-70">通话已结束</div>
-                    )}
+                <div className="voice-call-actions" role="group" aria-label="通话控制">
+                    <div className="voice-call-action"><button type="button" className={"voice-call-control" + (isMuted ? " is-active" : "")} aria-pressed={isMuted} aria-label={isMuted ? "取消静音" : "静音"} onClick={() => { captureRef.current?.abort(); setIsMuted(!isMuted); }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>{isMuted && <path d="m3 3 18 18"/>}</svg></button><span>{isMuted ? "已静音" : "静音"}</span></div>
+                    <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="挂断" onClick={handleHangup}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c5.2-4.3 10.8-4.3 16 0l-2.3 3.4a2 2 0 0 1-2.5.7l-2-1a2.7 2.7 0 0 0-2.4 0l-2 1a2 2 0 0 1-2.5-.7L4 15Z"/></svg></button><span>挂断</span></div>
+                    <div className="voice-call-action"><button type="button" className={"voice-call-control" + (isSpeakerOn ? " is-active" : "")} aria-pressed={isSpeakerOn} aria-label="扬声器" onClick={() => void handleSpeakerToggle()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Z"/><path d="M16 9a5 5 0 0 1 0 6M18.5 6.5a9 9 0 0 1 0 11"/></svg></button><span>扬声器</span></div>
                 </div>
             </div>
 
