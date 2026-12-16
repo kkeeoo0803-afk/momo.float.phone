@@ -9,7 +9,12 @@ const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../lib/cal
 }).outputText;
 const exportsForTest = {};
 vm.runInNewContext(code, { exports: exportsForTest, DOMException });
-const { splitCallSpeech, playCallSpeechUnits } = exportsForTest;
+const { splitCallSpeech, callReplyLines, playCallSpeechUnits } = exportsForTest;
+function loadSpeechText() {
+    const output = {};
+    Function('require','exports',ts.transpileModule(fs.readFileSync(require.resolve('../lib/speech-text.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(name => name === './spatial-route' ? { extractSpatialRoute: text => ({ text }) } : require(name), output);
+    return output;
+}
 const array = values => Array.from(values);
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -23,6 +28,12 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(array(splitCallSpeech('价格 3.14。Dr. Smith is here. Really? Yes!')), ['价格 3.14。', 'Dr. Smith is here.', 'Really?', 'Yes!']);
     assert.deepEqual(array(splitCallSpeech('你好（别在这里。断句）。下一句！')), ['你好（别在这里。断句）。', '下一句！']);
     assert.deepEqual(array(splitCallSpeech('“好呀！”然后呢？')), ['“好呀！”', '然后呢？']);
+    assert.deepEqual(array(splitCallSpeech('「我去拿奶茶。」“好，等你。”')), ['「我去拿奶茶。」', '“好，等你。”']);
+    assert.deepEqual(array(splitCallSpeech('(inhale) 你好。再见！')), ['(inhale) 你好。', '再见！']);
+    assert.deepEqual(array(callReplyLines('“第一句。”第二句！')), ['“第一句。”', '第二句！']);
+    assert.deepEqual(array(callReplyLines('你好[HANGUP]')), ['你好[HANGUP]']);
+    const speechText = loadSpeechText();
+    assert.equal(speechText.cleanCallDisplayText('贴近\n冷的话就把手缩好。<#0.5#>'), '冷的话就把手缩好。');
     assert.deepEqual(array(splitCallSpeech('')), []);
     {
         const controller = new AbortController();

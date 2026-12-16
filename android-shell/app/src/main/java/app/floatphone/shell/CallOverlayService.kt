@@ -916,12 +916,8 @@ class CallOverlayService : Service() {
     /** 构建浮窗内容：底图 + 压暗遮罩 + 底部信息 + 右下缩放柄 + 长按弹出的回复框。 */
     private fun buildContentView(layout: FrameLayout) {
         layout.removeAllViews()
-        layout.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(0xE6191919.toInt())
-            setStroke(dp(1), 0x30FFFFFF)
-        }
-        layout.clipToOutline = true
+        layout.background = null
+        layout.clipToOutline = false
         val glass = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         if (Build.VERSION.SDK_INT >= 31) {
             glass.alpha = .14f
@@ -951,12 +947,13 @@ class CallOverlayService : Service() {
             text = caption.ifBlank { "通话中…" }
             setTextColor(Color.WHITE); textSize = 13f
             setPadding(dp(10), dp(6), dp(10), dp(6))
+            maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
-            background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(0x20FFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(0xB820242C.toInt()) }
         }
         info.addView(nameView)
         info.addView(metaView)
-        info.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        info.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         layout.addView(info, FrameLayout.LayoutParams(-1, -1))
 
         // 左上角「待发 N」角标。
@@ -1543,5 +1540,6 @@ class CallOverlayService : Service() {
         }
         input.append(clean)
         input.setSelection(input.length())
+        submitReply()
     }
 }

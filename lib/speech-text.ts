@@ -39,8 +39,12 @@ function stripBrackets(text: string, keepTags: boolean): string {
 /** Hide playback instructions while retaining visible character actions. */
 export function cleanCallDisplayText(text: string): string {
     return removeSpeechTags(extractSpatialRoute(text).text)
+        // TTS timing directives affect synthesis only; never expose them in call captions.
+        .replace(/<#\s*\d+(?:\.\d+)?\s*#>/g, "")
         .replace(/[（(\[【]\s*(?:breath(?:ing)?|exhal(?:e|es|ing)|inhal(?:e|es|ing)|chuckl(?:e|es|ing)|laugh(?:s|ing)?|sigh(?:s|ing)?|whisper(?:s|ing)?|gasp(?:s|ing)?)\s*[)）\]】]/gi, "")
+        .replace(/^(?:贴近|凑近|靠近|退开|退后|旁白|动作)\s*$/gm, "")
         .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
         .trim();
 }
 

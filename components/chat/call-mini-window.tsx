@@ -25,6 +25,7 @@ import { createPortal } from "react-dom";
 import { loadCallOverlayColors, subscribeCallOverlayTheme } from "@/lib/call-overlay-theme";
 import { useCallKeyboardOffsetStyle } from "./use-call-keyboard-offset";
 import { useHoldToTalk } from "./use-hold-to-talk";
+import { splitCallSpeech } from "@/lib/call-speech";
 
 type CallMiniWindowProps = {
     characterId?: string;
@@ -296,13 +297,26 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
         onTranscript: (text) => {
             const clean = text.trim();
             if (!clean) return;
-            setReplyText(previous => previous + clean);
-            setShowReply(true);
+            if (!onReply) {
+                setReplyText(previous => previous + clean);
+                setShowReply(true);
+                return;
+            }
+            const accepted = onReply(clean);
+            if (accepted === false) {
+                setReplyText(previous => previous + clean);
+                setShowReply(true);
+            } else {
+                setReplyText("");
+                setShowReply(false);
+            }
         },
     });
 
     useEffect(() => { if (!showReply) hold.cancel(); }, [showReply, hold.cancel]);
     if (!mounted) return null;
+
+    const captionLines = splitCallSpeech(caption || "").slice(-4);
 
     const node = (
         <div
@@ -324,7 +338,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
                 zIndex: 9000,
                 touchAction: "none",
                 cursor: "grab",
-                background: "rgba(18,18,18,.84)", backgroundImage: "none", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
+                background: "transparent", backgroundImage: "none", backdropFilter: "none", WebkitBackdropFilter: "none",
                 boxShadow: "0 8px 28px #0005,inset 0 0 0 1px #ffffff24",
             }}
             onPointerDown={handleDragDown}
@@ -345,7 +359,11 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
             <div className="mini-call-card">
                 <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
                 <strong>{title}</strong><small>{meta?.join(" · ")}</small>
-                <div className="mini-call-line" key={caption} aria-live="polite" style={{WebkitLineClamp:Math.max(2, Math.floor((geo.h-72)/19))}}>{caption || "通话中…"}</div>
+                <div className="mini-call-lines" aria-live="polite">
+                    {captionLines.length ? captionLines.map((line, index) => (
+                        <div className="mini-call-line" key={`${captionLines.length - index}-${line}`}>{line}</div>
+                    )) : <div className="mini-call-line">通话中…</div>}
+                </div>
             </div>
             {/* 待发送角标：有排队消息时显示，点开小窗可按提示查看 */}
             {pendingCount > 0 && (

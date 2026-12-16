@@ -39,7 +39,6 @@ import { CallAutoChatControl } from "./call-auto-chat-control";
 import { useCallAutoChat } from "./use-call-auto-chat";
 import { useCallReplyQueue } from "./use-call-reply-queue";
 import { stopShellCallOverlay } from "@/lib/shell-call-overlay";
-import { CallHistoryPopover } from "./call-history-popover";
 
 // ── Types ───────────────────────────────────────────
 
@@ -113,7 +112,6 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const hasConnectedRef = useRef(false);
     const [callDuration, setCallDuration] = useState(0);
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
-    const [showCallHistory, setShowCallHistory] = useState(false);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
@@ -1170,12 +1168,6 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         </div>
                     </div>
                 </div>
-
-                <CallHistoryPopover
-                    sessionId={session.id}
-                    open={showCallHistory}
-                    onToggle={() => setShowCallHistory(value => !value)}
-                />
 
                 {/* Subtitle overlay */}
                 <div className="gcall-subtitle-overlay" ref={subtitleScrollRef}>

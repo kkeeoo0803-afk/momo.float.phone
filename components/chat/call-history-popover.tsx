@@ -31,7 +31,7 @@ export function CallHistoryPopover({ sessionId, open, onToggle }: CallHistoryPop
             const currentCall = allMessages.slice(Math.max(0, latestCallStart));
             setMessages(currentCall.filter(message =>
                 (message.origin === "call" || (message.origin == null && message.createdAt >= allMessages[Math.max(0, latestCallStart)]?.createdAt))
-                    && (message.role === "user" || message.role === "assistant"),
+                    && (message.role === "user" || message.role === "assistant" || message.role === "system"),
             ));
         };
         refresh();
@@ -57,18 +57,18 @@ export function CallHistoryPopover({ sessionId, open, onToggle }: CallHistoryPop
             {open && (
                 <section id="call-history-popover" className="call-history-popover" aria-label="聊天记录">
                     <div className="call-history-popover-head">
-                        <span>聊天记录</span>
+                        <span>本次通话记录</span>
                         <button type="button" onClick={onToggle} aria-label="关闭聊天记录">×</button>
                     </div>
                     <div className="call-history-popover-list">
                         {messages.length === 0 ? (
-                            <div className="call-history-empty">暂时没有聊天记录</div>
+                            <div className="call-history-empty">暂时没有通话记录</div>
                         ) : messages.map(message => {
                             const text = messageText(message);
                             if (!text) return null;
                             return (
-                                <div key={message.id} className={`call-history-entry${message.content === "[语音通话已结束]" ? " call-history-entry-system" : ""}`} data-role={message.content === "[语音通话已结束]" ? "system" : message.role}>
-                                    {message.content === "[语音通话已结束]" ? (
+                                <div key={message.id} className={`call-history-entry${message.content.includes("语音通话已结束") ? " call-history-entry-system" : ""}`} data-role={message.content.includes("语音通话已结束") ? "system" : message.role}>
+                                    {message.content.includes("语音通话已结束") ? (
                                         <div>{text}</div>
                                     ) : (
                                         <>

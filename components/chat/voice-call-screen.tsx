@@ -41,7 +41,6 @@ import { beginTurn, type TurnHandle } from "@/lib/turn-coordinator";
 import { useShellCallOverlay } from "./use-shell-call-overlay";
 import { callLanguageNote, type CallLanguages } from "@/lib/call-languages";
 import { useCallReplyQueue } from "./use-call-reply-queue";
-import { CallHistoryPopover } from "./call-history-popover";
 
 // ── Types ───────────────────────────────────────────
 
@@ -139,7 +138,6 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const hasConnectedRef = useRef(false);
     const [callDuration, setCallDuration] = useState(0);
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
-    const [showCallHistory, setShowCallHistory] = useState(false);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
@@ -1026,7 +1024,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const endMsg = pushChatMessage({
             sessionId: session.id,
             role: "user",
-            content: `[语音通话已结束]`,
+            content: `语音通话已结束`,
             mediaData: { callDuration: formatTime(callDuration) },
             origin: "call",
         });
@@ -1386,12 +1384,6 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 <div className="text-center ts-18 font-semibold mb-2">
                     {displayName}
                 </div>
-
-                <CallHistoryPopover
-                    sessionId={session.id}
-                    open={showCallHistory}
-                    onToggle={() => setShowCallHistory(value => !value)}
-                />
 
                 {/* Subtitle area — top fade via mask */}
                 <div

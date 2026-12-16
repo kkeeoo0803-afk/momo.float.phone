@@ -52,15 +52,20 @@ export function correctTranscript(raw: string, roster: CallName[], active: strin
 
 export function callIntent(text = '') {
     const s = text.trim().replace(/[。!！~～，,\s.]+$/g, '');
-    if (/(?:不|别|未|没|禁止|不能|还想|等等|等会|不要|如果|假如|为什么|怎么|谁|说过|刚才|再过|等下|一会).{0,12}(?:挂|结束|断开)|(?:don['’]?t|not|never).{0,12}hang up/i.test(s)) return 'stay';
-    return /(?:^|[，,。！\s])(?:好(?:了|吧)?|那|行|再见|拜拜|晚安)?(?:请|麻烦)?(?:我们|咱们|你|我)?(?:可以|现在|就|先|帮我|把电话|直接|赶紧|快){0,3}(?:挂(?:断)?(?:电话|通话)?|结束(?:这次|本次)?通话|挂掉(?:电话)?)(?:吧|了|啦|咯|哦|啊|好吗|可以吗){0,2}[？?]?$|^(?:please )?(?:hang up|end the call)(?: please)?$/i.test(s) && !/^(?:挂|挂[？?])$/.test(s) ? 'end' : 'normal';
+    // Explicit end-call request anywhere in a sentence takes priority over casual farewells.
+    if (/(?:不|别|未|没|禁止|不许|不能|还想|等等|等会|不要|如果|假如|为什么|怎么|谁|说过|刚才|再过|等下|一会).{0,12}(?:挂|结束|断开)|(?:don['’]?t|not|never).{0,12}hang up/i.test(s)) return 'stay';
+    if (/(?:挂(?:断)?(?:电话|通话)?|挂掉(?:电话)?|结束(?:这次|本次)?通话)|\b(?:hang up|end the call)\b/i.test(s) && !/^(?:挂|挂[？?])$/.test(s)) return 'end';
+    // Short departures / waiting / errands are not a request to end the call.
+    if (/(?:我|我先|等我|马上|一会儿?|等下|等会儿?|待会儿?).{0,16}(?:去|先去|回来|拿|取|买|接|处理|上个厕所|倒杯|泡杯|找一下|看一下)|(?:等我一下|稍等|先别挂|不要挂|不挂|别挂|先等等|一会儿回来)/i.test(s)) return 'stay';
+    return 'normal';
 }
 export function closingTurn(text: string | undefined, exhausted: boolean, proactive: boolean) {
     const intent = callIntent(text);
-    const forced = exhausted || intent === 'end';
-    const allowed = proactive && intent === 'normal';
+    // 自动搭话轮次上限只停止后续主动搭话，不是通话结束条件。
+    const forced = intent === 'end';
+    const allowed = proactive && intent === 'normal' && !exhausted;
     return {
-        note: forced ? '这是通话最后一轮。请按人设简短道别，不要提问，随后结束通话。' : allowed ? '仅当你按人设和当前语境确定要结束整场通话时，先自然道别，在最后一句末尾附上 [HANGUP]。正常交谈不要加。' : '继续通话，不要主动挂断，不要输出挂断标记。',
+        note: forced ? '对方明确要求结束通话。请自然道别，随后结束通话。' : allowed ? '不要仅因“拜拜”“再见”“晚安”等道别词结束通话。只有对方清楚要求挂断/结束这次通话时才附加 [HANGUP]；如果对方说要暂时离开（例如去拿奶茶、取东西、稍后回来），继续保持通话，可以说会等对方回来。你也可以根据氛围选择安静陪伴，不必每次都主动找话题。' : '继续保持通话，不要主动挂断，不要输出挂断标记。',
         finish: (reply: string) => forced || (allowed && /\[HANGUP\]\s*$/i.test(reply) && !!stripHangup(reply)),
     };
 }

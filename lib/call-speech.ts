@@ -3,9 +3,25 @@ export function splitCallSpeech(text: string): string[] {
     const units: string[] = [];
     const stack: string[] = [];
     const pairs: Record<string, string> = { "(": ")", "（": "）", "[": "]", "【": "】", "<": ">" };
+    const quotePairs: Record<string, string> = { "“": "”", "‘": "’", "「": "」", "『": "』", '"': '"', "'": "'" };
+    let quote: string | null = null;
     let start = 0;
     for (let i = 0; i < text.length; i++) {
         const char = text[i];
+        if (quote) {
+            if (char === quote) {
+                quote = null;
+                if (/[。！？!?；;]/.test(char)) continue;
+                // CJK sentence punctuation is inside the closing quote. Split after it.
+                if (/[。！？!?；;]/.test(text[i - 1] ?? "")) {
+                    const unit = text.slice(start, i + 1).trim();
+                    if (unit) units.push(unit);
+                    start = i + 1;
+                }
+            }
+            continue;
+        }
+        if (!stack.length && quotePairs[char]) { quote = quotePairs[char]; continue; }
         if (pairs[char]) stack.push(pairs[char]);
         else if (stack.at(-1) === char) stack.pop();
         if (stack.length) continue;
@@ -137,8 +153,20 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
     };
 }
 
-/** Keep paired translations, protocol blocks and stage directions intact. */
+/** Split ordinary speech sentence-by-sentence without breaking protocol/action blocks. */
 export function callReplyLines(text: string): string[] {
-    if (/[\[\]【】<>（）()*|｜@`\\{}]/.test(text) || /^\s*(?:EN|ZH|旁白|动作|action|narration)\s*[:：]/im.test(text)) return [text];
-    return splitCallSpeech(text);
+    const source = text.trim();
+    if (!source) return [];
+    // Rich tags, paired translations and spatial instructions must remain whole;
+    // parsing their payload as plain sentences can change their meaning or playback.
+    if (/(?:\[(?:语音条|图片|视频|转账|红包|状态栏|内心独白)|\[HANGUP\]|^\s*(?:EN|ZH)\s*[:：])/im.test(source)
+        || /^\s*(?:旁白|动作|action|narration)\s*[:：]/im.test(source)
+        || /@[\p{L}\p{N}]+(?:→[\p{L}\p{N}]+)*/u.test(source)) return [source];
+    // Split scanner already tracks balanced parentheses/quotes; don't reject ordinary
+    // quoted sentences wholesale. Only keep the full text for unbalanced protocol-like
+    // square/angle brackets, which can be streaming control syntax.
+    const square = (source.match(/[\[【]/g) || []).length - (source.match(/[\]】]/g) || []).length;
+    const angle = (source.match(/</g) || []).length - (source.match(/>/g) || []).length;
+    if (square !== 0 || angle !== 0) return [source];
+    return splitCallSpeech(source);
 }

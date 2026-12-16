@@ -134,7 +134,7 @@ import {
 // ── Call system message detection ──────────────────────────
 // Call messages are stored with user/assistant role for correct prompt alternation,
 // but should render as centered system notifications in the UI.
-const CALL_SYS_RE = /\[我(?:向.+)?(?:发起了|挂断了|拒绝了|取消了)(?:群?(?:语音|视频)通话)/;
+const CALL_SYS_RE = /(?:\[我(?:向.+)?(?:发起了|挂断了|拒绝了|取消了)(?:群?(?:语音|视频)通话)|语音通话已结束)/;
 function stripForcedStoryPreview(text: string): string {
     return extractChatAutomation(text).text;
 }
@@ -2200,7 +2200,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                 const orderDiff = compareChatMessages(a.msg, b.msg);
                 return orderDiff !== 0 ? orderDiff : a.index - b.index;
             })
-            .map(item => item.msg);
+            .map(item => item.msg)
+            .filter(msg => msg.origin !== "call" || isCallSysMsg(msg));
     }, [messages, transientMessages]);
 
     useLayoutEffect(() => {
@@ -3768,7 +3769,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
     // Helper: trigger one AI reply based on current chat history (for events like call connect/hangup, decline)
     const triggerReply = async () => {
         const latestMessages = loadChatMessages(session.id);
-        applyStoredMessageWindow(latestMessages);
+        applyStoredMessageWindow(latestMessages.filter(message => message.origin !== "call"));
         await runManagedGeneration({ history: latestMessages });
     };
 
@@ -5805,6 +5806,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
     const dedupedMessages = useMemo(() => {
         const seen = new Set<string>();
         return displayMessages.filter(m => {
+            // 通话文本不混入普通聊天时间流；底层消息仍保留供通话记录展开和记忆上下文读取。
+            if (m.origin === "call" && !isCallSysMsg(m)) return false;
             if (isReadingDiscussMessage(m)) return false;
             if (seen.has(m.id)) return false;
             seen.add(m.id);
@@ -5974,7 +5977,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                         if (hookEndIdx === -1
                             && (c.includes(`挂断了${kw}`) || c.includes(`挂断了群${kw}`)
                                 || c.includes(`拒绝了${kw}`) || c.includes(`拒绝了群${kw}`)
-                                || c.includes(`取消了${kw}`) || c.includes(`取消了群${kw}`))) {
+                                || c.includes(`取消了${kw}`) || c.includes(`取消了群${kw}`)
+                                || (kw === "语音通话" && c.includes("语音通话已结束")))) {
                             hookEndIdx = j;
                             const match = c.match(/时长\s*(\d+:\d+)/);
                             // 时长有两个来源，正文正则优先、mediaData 兜底。
@@ -6096,6 +6100,28 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                 else segments.push([k]);
             }
             const exactStart = windowRealIds.indexOf(range.startMsgId);
+            // 已结束通话只在发起记录处显示一个卡片；通话正文继续留在数据库供上下文/记忆读取。
+            if (!range.interrupted) {
+                const cardIndex = exactStart >= 0 ? exactStart : (indicesInWindow[0] ?? -1);
+                if (cardIndex >= 0) {
+                    const indices = indicesInWindow.filter(k => k >= cardIndex && (windowRealIds[k] === range.startMsgId || range.memberIds.has(windowRealIds[k])));
+                    for (const k of indices) memberSet.add(k);
+                    groups.push({
+                        startId: range.startMsgId,
+                        startIdx: cardIndex,
+                        endIdx: indices.at(-1) ?? cardIndex,
+                        duration: range.duration,
+                        callType: range.callType,
+                        interrupted: false,
+                        chatCount: range.chatCount,
+                        totalChatCount: range.chatCount,
+                        segmentIndex: 1,
+                        segmentCount: 1,
+                        memberIndices: indices,
+                    });
+                }
+                return;
+            }
             segments.forEach((seg, segIdx) => {
                 for (const k of seg) memberSet.add(k);
                 groups.push({
@@ -6688,7 +6714,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                             return next;
                                         });
                                     }}
-                                    className="chat-sys-msg flex items-center justify-center gap-[6px] py-[6px] px-[14px] mx-auto rounded-2xl cursor-pointer relative"
+                                    className="chat-sys-msg call-history-card flex items-center justify-center gap-[6px] py-[6px] px-[14px] mx-auto rounded-2xl cursor-pointer relative"
                                     {...(activeMessageId === `vc-${vcGroup.startId}` ? { "data-active": "" } : {})}
                                 >
                                     {vcGroup.callType === "video" ? (

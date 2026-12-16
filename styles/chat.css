@@ -6407,7 +6407,7 @@
   border-radius: 10px;
   max-width: 85%;
   word-break: break-word;
-  font-size: calc(11.7px*var(--app-text-scale,1));
+  font-size: calc(11px*var(--app-text-scale,1));
   line-height: 1.5;
 }
 .gcall-subtitle-bubble[data-role="user"] {
@@ -7643,7 +7643,7 @@
 .call-voice-modern .gcall-tile[data-speaking] .gcall-tile-avatar, .call-voice-modern .voicecall-avatar[data-speaking] { border-color: #b8d6f9a0; animation: call-avatar-breathe 2.2s ease-in-out infinite; }
 .call-voice-modern .gcall-subtitle-overlay, .call-voice-modern .voicecall-subtitle-mask {
   flex: 1 1 0%; min-height: 0; max-height: 56%; margin-top: auto;
-  justify-content: flex-start; padding: 14px 22px; overflow-y: auto; overflow-x: hidden;
+  justify-content: flex-start; padding: 14px 18px; overflow-y: auto; overflow-x: hidden;
   touch-action: pan-y; overscroll-behavior-y: contain; overflow-anchor: none;
   mask-image: none; -webkit-mask-image: none;
 }
@@ -7685,7 +7685,8 @@
 .mini-call-face img { width:100%; height:100%; object-fit:cover; }
 .mini-call-card strong,.mini-call-card small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; }
 .mini-call-card small { color:#ccc; font-size:10px; }
-.mini-call-line { grid-column:2/4; justify-self:start; max-width:100%; background:#ffffff19; border-radius:4px 14px 14px; padding:7px 10px; font-size:13px; line-height:19px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
+.mini-call-lines { grid-column:2/4; display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-height:56%; overflow:hidden; }
+.mini-call-line { max-width:100%; background:rgba(20,24,32,.58); border-radius:4px 14px 14px; padding:5px 8px; font-size:12px; line-height:17px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 @media (prefers-reduced-motion:no-preference) {
   .mini-call-line { animation:call-subtitle-appear .2s ease-out; }
   .mini-call-face { animation:mini-pulse 2.6s ease-in-out infinite alternate; }
