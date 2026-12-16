@@ -7827,3 +7827,37 @@
 .mini-call-card .mini-call-lines { padding: 5px 7px; border-radius: 12px; font-size: 11px; }
 
 .voice-private .call-volume { top: max(14px, env(safe-area-inset-top, 0px)); left: auto; right: 14px; flex-direction: row-reverse; }
+
+/* Voice call proportions and scrollable transcript. */
+.voice-private .voice-solo .voice-profile { margin-top: max(calc(8cqh + 16px), calc(env(safe-area-inset-top) + 52px)); }
+.voice-private .voice-call-control,
+.voice-private .voice-call-action-end .voice-call-control { width: 58px; height: 58px; }
+.voice-private .voice-call-action { min-width: 64px; }
+.voice-private.call-voice-modern .voice-solo .voicecall-subtitle-mask {
+  top: 37%; height: 39%; padding: 12px 22px; overflow-y: auto;
+  touch-action: pan-y; overscroll-behavior: contain; mask-image: none; -webkit-mask-image: none;
+}
+.voice-private .voice-solo .voice-caption-row,
+.voice-private .voice-solo .voice-caption-row:last-child { min-height: auto; flex-shrink: 0; padding: 8px 0; }
+.voice-private .voice-solo .voice-caption-row:not(:last-child) { opacity: 1; }
+@media (max-height: 520px) {
+  .voice-private .voice-call-control, .voice-private .voice-call-action-end .voice-call-control { width: 48px; height: 48px; }
+  .voice-private .voice-solo .voice-profile { margin-top: 7cqh; }
+}
+/* The content fills the resized window in both dimensions. */
+.call-mini-window .mini-call-card {
+  width: 100%; height: 100%; box-sizing: border-box; flex: 1 1 auto;
+  grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  align-items: center; padding: 6px; gap: 8px;
+}
+.call-mini-window .mini-call-card .mini-call-face { width: 48px; height: 48px; align-self: center; }
+.call-mini-window .mini-call-card .mini-call-lines {
+  height: 100%; width: 100%; padding: 8px 12px; display: flex; align-items: center; justify-content: center;
+  min-height: 0; box-sizing: border-box; border-radius: 14px;
+}
+.call-mini-window .mini-call-line {
+  height: auto; max-height: 100%; font-size: 14px; line-height: 1.45; text-align: center;
+  display: block; -webkit-line-clamp: unset; overflow-y: auto;
+}
+.voice-private .voice-call-pending-slot { height: 30px; margin-top: 8px; display: flex; justify-content: center; align-items: center; }
+.voice-private .voice-call-pending { padding: 4px 12px; border-radius: 999px; background: rgba(20,20,26,.65); color: rgba(255,255,255,.9); font-size: 12px; line-height: 20px; }

@@ -1355,20 +1355,6 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
             <CallVolumeControl />
 
-            {/* 待发送提示：缩成小窗/全屏都看得见，避免以为消息丢了 */}
-            {replyQueue.pending > 0 && (
-                <div
-                    style={{
-                        position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
-                        zIndex: 45, padding: "4px 12px", borderRadius: 999,
-                        background: "rgba(20,20,26,0.8)", backdropFilter: "blur(8px)",
-                        fontSize: 11.5, color: "#fff", whiteSpace: "nowrap",
-                    }}
-                >
-                    对方说完就发 · 还有 {replyQueue.pending} 条
-                </div>
-            )}
-
             {/* 浮窗权限未开：切出去时给一条引导（只在壳里、且确实触发过时出现） */}
             {shellOverlay.showPermissionHint && isShellEnvironment() && (
                 <div
@@ -1457,6 +1443,13 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                         {callState !== "CONNECTING" && callState !== "ENDED" ? `${formatTime(callDuration)} · ` : ""}
                         {stateLabel()}
                     </div>
+                    <div className="voice-call-pending-slot" aria-live="polite">
+                        {replyQueue.pending > 0 && (
+                            <div className="voice-call-pending">
+                                对方说完就发 · 还有 {replyQueue.pending} 条
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 {/* Subtitle area — top fade via mask */}
@@ -1465,19 +1458,6 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     className="voicecall-subtitle-mask flex-1 min-h-0 overflow-auto px-5 py-[10px] flex flex-col gap-2 relative"
                     {...(inputMode === "text" && callState !== "CONNECTING" && callState !== "ENDED" ? { "data-text-input": "" } : {})}
                 >
-                    {/* 排队中的消息：角色说完这轮就会自动发出去，让用户知道没丢 */}
-                    {replyQueue.pending > 0 && (
-                        <div
-                            style={{
-                                alignSelf: "center", flexShrink: 0,
-                                padding: "4px 12px", borderRadius: 999,
-                                background: "rgba(255,255,255,0.16)", backdropFilter: "blur(8px)",
-                                fontSize: 11.5, color: "rgba(255,255,255,0.92)",
-                            }}
-                        >
-                            对方说完就发 · 还有 {replyQueue.pending} 条
-                        </div>
-                    )}
                     {!preferences.subtitles && (
                     <div role="status" style={{ padding: "8px 12px", textAlign: "center", fontSize: 13, color: "#fff", background: "#ffffff18", borderRadius: 12 }}>
                         角色字幕已关闭，通话记录不会因此删除。

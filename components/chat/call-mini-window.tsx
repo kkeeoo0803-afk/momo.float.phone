@@ -56,15 +56,15 @@ const MIN_W = 144;
 const MIN_H = 64;
 const MAX_W = 320;
 const MAX_H = 460;
-const DEFAULT_W = 176;
-const DEFAULT_H = 64;
+const DEFAULT_W = 224;
+const DEFAULT_H = 76;
 /** 距屏幕边缘留白 */
 const EDGE = 14;
 /** 拖动判定阈值：位移超过它才算拖动，否则算点击 */
 const DRAG_SLOP = 5;
 /** 长按判定：按住这么久且没位移 = 弹快捷回复条（与原生浮窗的 480ms 对齐） */
 const LONG_PRESS_MS = 480;
-const STORAGE_KEY = "call-mini-window-geometry-compact-v2";
+const STORAGE_KEY = "call-mini-window-geometry-balanced-v3";
 const COLLAPSED_W = 34;
 const COLLAPSED_H = 74;
 
