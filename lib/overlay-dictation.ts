@@ -9,9 +9,9 @@
 // 现在的分工：
 //   · 原生只负责录一段 m4a（它有 microphone 类型的前台服务，后台也能开麦）；
 //   · 音频经 ShellBus 的 dictate 事件送到这里，按「语音转文字」绑定使用已选服务转写；
-//   · 转写结果用 AndroidShell.setOverlayReplyDraft 回填输入框——只回填，不发送。
+//   · 转写结果交回原生，原生校验录音 ID 后通过 reply 事件自动发送。
 
-import { transcribeBoundRecording } from "@/lib/stt-cloud";
+import { transcribeBoundRecording, transcribeBoundRecordingDetail } from "@/lib/stt-cloud";
 
 type ShellDictationBridge = {
     finishOverlayTranscript?: (id: string, text: string, error: string) => boolean;
@@ -57,6 +57,13 @@ export async function transcribeOverlayAudio(base64: string, mime: string, signa
     if (!bytes?.length) throw new Error("浮窗录音数据无效，请重新录音");
     const blob = new Blob([bytes as BlobPart], { type: mime || "audio/mp4" });
     return transcribeBoundRecording(blob, signal, characterId);
+}
+
+export async function transcribeOverlayAudioDetail(base64: string, mime: string, signal: AbortSignal, characterId?: string) {
+    const bytes = decodeBase64(base64);
+    if (!bytes?.length) throw new Error("浮窗录音数据无效，请重新录音");
+    const blob = new Blob([bytes as BlobPart], { type: mime || "audio/mp4" });
+    return transcribeBoundRecordingDetail(blob, signal, characterId);
 }
 
 export function finishOverlayTranscript(id: string | undefined, text: string, error = "") {

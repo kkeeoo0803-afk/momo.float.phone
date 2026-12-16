@@ -7789,8 +7789,8 @@
 .voice-private .ui-call-btn-danger { background-color: #ed4b50; }
 .voice-call-actions-wrap { flex: none; position: relative; }
 .voice-user-speaking-wave {
-  position: absolute; left: 50%; bottom: calc(100% - 12px); transform: translateX(-50%);
-  width: min(62vw, 250px); height: 32px; display: flex; align-items: center; justify-content: center; gap: 3px;
+  position: absolute; left: 50%; top: 5px; transform: translateX(-50%);
+  width: min(62vw, 250px); height: 32px; display: flex; align-items: center; justify-content: space-between;
   pointer-events: none;
 }
 .voice-user-speaking-wave i {
@@ -7816,7 +7816,7 @@
 .voice-private .voicecall-controls { padding-bottom: 6px; }
 .voice-private .voicecall-subtitle-mask { padding-bottom: 10px; }
 @media (max-height: 520px) {
-  .voice-call-actions { padding-top: 8px; padding-bottom: max(12px, env(safe-area-inset-bottom)); gap: 28px; }
+  .voice-call-actions { padding-top: 42px; padding-bottom: max(12px, env(safe-area-inset-bottom)); gap: 28px; }
   .voice-call-control { width: 48px; height: 48px; }
   .voice-call-action-end .voice-call-control { width: 54px; height: 54px; }
 }
@@ -7840,27 +7840,31 @@
 .voice-private .call-volume { top: max(14px, env(safe-area-inset-top, 0px)); left: auto; right: 14px; flex-direction: row-reverse; }
 
 /* Voice call proportions and scrollable transcript. */
-.voice-private .voice-solo .voice-profile { margin-top: max(calc(8cqh + 16px), calc(env(safe-area-inset-top) + 52px)); }
+.voice-private .voice-solo .voice-profile { margin-top: max(calc(8cqh + 34px), calc(env(safe-area-inset-top) + 70px)); }
 .voice-private .voice-call-control { width: 64px; height: 64px; }
 .voice-private .voice-call-action-end .voice-call-control { width: 72px; height: 72px; }
 .voice-private .voice-call-action { min-width: 64px; }
 .voice-private.call-voice-modern .voice-solo .voicecall-subtitle-mask {
-  top: 37%; height: 39%; padding: 12px 22px; overflow-y: auto;
+  top: 40%; height: 36%; padding: 12px 22px; overflow-y: auto;
   touch-action: pan-y; overscroll-behavior: contain; mask-image: none; -webkit-mask-image: none;
 }
 .voice-private .voice-solo .voice-caption-row,
 .voice-private .voice-solo .voice-caption-row:last-child { min-height: auto; flex-shrink: 0; padding: 6px 0; line-height: 1.42; }
-.voice-private.call-voice-modern .voice-solo .voicecall-subtitle-mask { top: 40%; gap: 4px; }
+.voice-private.call-voice-modern .voice-solo .voicecall-subtitle-mask { gap: 4px; }
 .voice-private .voice-solo .call-subtitle { padding: 0; border-radius: 0; background: transparent !important; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; line-height: 1.42; }
 .voice-private .voice-solo .call-subtitle[data-role="assistant"] { background: transparent; }
 .voice-private .voice-solo .voicecall-avatar {
-  width: 120px; height: 120px; border: 0; border-radius: 12px; box-shadow: none;
-  transition: transform .35s ease;
+  width: clamp(64px, 14cqh, 108px); height: clamp(64px, 14cqh, 108px); border: 0; border-radius: 12px; box-shadow: none;
+  animation: voicecall-avatar-idle 3.6s ease-in-out infinite;
 }
 .voice-private .voice-solo .voicecall-avatar[data-speaking] { animation: voicecall-avatar-breathe 1.15s ease-in-out infinite; }
+@keyframes voicecall-avatar-idle {
+  0%, 100% { box-shadow: 0 0 18px 3px #ffffff22; }
+  50% { box-shadow: 0 0 18px 3px #ffffff80; }
+}
 @keyframes voicecall-avatar-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.075); }
+  0%, 100% { box-shadow: 0 0 22px 4px #ffffff44; }
+  50% { box-shadow: 0 0 22px 4px #ffffffbb; }
 }
 @keyframes voice-user-wave {
   from { transform: scaleY(.45); opacity: .48; }
@@ -7870,7 +7874,7 @@
 @media (max-height: 520px) {
   .voice-private .voice-call-control { width: 52px; height: 52px; }
   .voice-private .voice-call-action-end .voice-call-control { width: 60px; height: 60px; }
-  .voice-private .voice-solo .voice-profile { margin-top: 7cqh; }
+  .voice-private .voice-solo .voice-profile { margin-top: calc(7cqh + 8px); }
 }
 /* The content fills the resized window in both dimensions. */
 .call-mini-window .mini-call-card {

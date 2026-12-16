@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Headphones, Play, Square, Star } from "lucide-react";
 import { loadCharacters } from "@/lib/character-storage";
-import { loadChatSessions } from "@/lib/chat-storage";
+import { loadChatMessages, loadChatSessions } from "@/lib/chat-storage";
 import { getActiveCall } from "@/lib/call-session-store";
 import { loadMediaBlob } from "@/lib/media-cache-storage";
 import { CALL_REPLAY_UPDATED, loadCallAudioIndex, loadCallReplayRecords, migrateCallReplayHistory,
@@ -30,6 +30,7 @@ export function CallReplayApp({ onClose }: { onClose: () => void }) {
     const urlRef = useRef<string | null>(null);
     const generation = useRef(0);
     const finishRef = useRef<(() => void) | null>(null);
+    const [utterances, setUtterances] = useState<{ id: string; text: string; createdAt: number }[]>([]);
     const refresh = useCallback(() => {
         setCalls(loadCallReplayRecords().sort((a, b) => b.createdAt - a.createdAt));
         setClips(loadCallAudioIndex().sort((a, b) => a.createdAt - b.createdAt));
@@ -95,6 +96,23 @@ export function CallReplayApp({ onClose }: { onClose: () => void }) {
     const active = calls.find(call => call.id === selected);
     const activeClips = clips.filter(clip => clip.callId === selected);
     const visibleClips = favorites && active && !active.favorite ? activeClips.filter(clip => clip.favorite) : activeClips;
+    useEffect(() => {
+        const update = () => {
+            if (!active || (favorites && !active.favorite)) { setUtterances([]); return; }
+            const end = active.endedAt ?? (getActiveCall()?.callId === active.id ? Date.now() : undefined);
+            if (!end) { setUtterances([]); return; }
+            setUtterances(loadChatMessages(active.sessionId).flatMap(message => {
+                if (message.origin !== "call" || message.role !== "user" || !message.content.trim()) return [];
+                const createdAt = Date.parse(message.createdAt);
+                return createdAt >= active.createdAt && createdAt <= end
+                    ? [{ id: message.id, text: message.content, createdAt }] : [];
+            }));
+        };
+        update();
+        window.addEventListener("chat-messages-updated", update);
+        return () => window.removeEventListener("chat-messages-updated", update);
+    }, [active, favorites]);
+    const timeline = [...visibleClips, ...utterances].sort((a, b) => a.createdAt - b.createdAt);
     function save(action: () => void) {
         try { action(); setNotice("已保存"); } catch { setNotice("保存失败，请检查本机存储空间后重试"); }
     }
@@ -130,12 +148,16 @@ export function CallReplayApp({ onClose }: { onClose: () => void }) {
                     <button type="button" aria-pressed={!!active.favorite} onClick={() => save(() => setCallReplayFavorite(active.id, !active.favorite))}><Star size={16} fill={active.favorite ? "currentColor" : "none"} /> {active.favorite ? "已收藏整次" : "收藏整次"}</button>
                 </div>
                 <p className={styles.meta}>{duration(active)} · {visibleClips.length} 条语音{active.favorite ? " · 整次通话免清理" : ""}</p>
-                {visibleClips.map((clip, index) => <article key={clip.ref} className={styles.clip} data-playing={playing === clip.ref}>
+                {timeline.map((clip, index) => "id" in clip ? <article key={clip.id} className={styles.clip}>
+                    <div className={styles.clipTop}><span>我 · {index + 1}</span></div>
+                    <p>{clip.text}</p>
+                    <div className={styles.clipBottom}><small>{date(clip.createdAt)}</small></div>
+                </article> : <article key={clip.ref} className={styles.clip} data-playing={playing === clip.ref}>
                     <div className={styles.clipTop}><span>{clip.speaker || title(active)} · {index + 1}</span><button type="button" aria-label={clip.favorite ? "取消收藏这条语音" : "收藏这条语音"} aria-pressed={!!clip.favorite} onClick={() => save(() => setCallAudioFavorite(clip.ref, !clip.favorite))}><Star size={17} fill={clip.favorite ? "currentColor" : "none"} /></button></div>
                     <p>{clip.text || "这段历史语音未保存字幕"}</p>
                     <div className={styles.clipBottom}><small>{clip.favorite ? "已收藏 · 免清理" : active.favorite ? "随整次通话保留" : date(clip.createdAt)}</small><button type="button" aria-label={playing === clip.ref ? "停止播放" : "播放这条语音"} onClick={() => playing === clip.ref ? stop() : void play([clip])}>{playing === clip.ref ? <Square size={15} /> : <Play size={17} fill="currentColor" />}</button></div>
                 </article>)}
-                {!visibleClips.length && <p className={styles.empty}>这次通话没有可回放的角色语音。历史记录缺失的原声无法恢复。</p>}
+                {!timeline.length && <p className={styles.empty}>这次通话没有可回放的角色语音。历史记录缺失的原声无法恢复。</p>}
             </>}
         </div>
     </section>;

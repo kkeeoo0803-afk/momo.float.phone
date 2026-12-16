@@ -1271,8 +1271,10 @@ class CallOverlayService : Service() {
         val existing = replyWindow
         if (existing != null) {
             existing.visibility = View.VISIBLE
-            replyInput?.requestFocus()
-            showIme(replyInput)
+            if (replyInput?.visibility == View.VISIBLE) {
+                replyInput?.requestFocus()
+                showIme(replyInput)
+            }
             return
         }
 
@@ -1365,11 +1367,9 @@ class CallOverlayService : Service() {
         bar.addView(replyInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(hold, LinearLayout.LayoutParams(0, dp(46), 1f))
         replyHold = hold
-        mic.setOnClickListener {
-            if (liveSpeech != null || micRecorder.active || micAwaitReply) return@setOnClickListener
-            val voice = hold.visibility != View.VISIBLE
-            val input = replyInput ?: return@setOnClickListener
-            if (voice) {
+        fun setVoiceMode(voice: Boolean) {
+            val input = replyInput ?: return
+            if (voice && input.hasFocus()) {
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
                 input.clearFocus()
             }
@@ -1380,6 +1380,11 @@ class CallOverlayService : Service() {
             mic.text = if (voice) "⌨" else ""
             mic.setCompoundDrawablesWithIntrinsicBounds(if (voice) null else lineIcon(R.drawable.call_reply_mic), null, null, null)
             if (!voice) { input.requestFocus(); showIme(input) }
+        }
+        setVoiceMode(true)
+        mic.setOnClickListener {
+            if (liveSpeech != null || micRecorder.active || micAwaitReply) return@setOnClickListener
+            setVoiceMode(hold.visibility != View.VISIBLE)
         }
         bar.addView(mic, LinearLayout.LayoutParams(dp(42), dp(42)))
         bar.addView(send, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
@@ -1407,7 +1412,7 @@ class CallOverlayService : Service() {
             x = replyBarX
             y = replyBarY
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         }
 
         // 拖动：按住条身移动。返回 false 让子控件（输入框/按钮）照常拿到事件，
@@ -1454,8 +1459,6 @@ class CallOverlayService : Service() {
             runCatching {
                 windowManager.addView(bar, params)
                 replyWindow = bar
-                replyInput?.requestFocus()
-                showIme(replyInput)
             }
         }
     }

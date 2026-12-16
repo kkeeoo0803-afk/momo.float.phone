@@ -71,14 +71,14 @@ const load = (name, deps = {}, env = {}) => {
     const capture={current:null}, state={current:'IDLE'};
     const utterance=(_signal,_ready,start)=>{startCallback=start;return new Promise(resolve=>resolveClip=resolve);};
     const recognize=()=>new Promise(resolve=>resolveText=resolve);
-    const env={prefsRef:{current:{pauseMs:2000}},autoMic:true,readyForVoice:true,listenTurn:true,micError:'',captureRef:capture,stateRef:state,document:{hidden:false},languagesRef:{current:{input:'zh'}},session:{contactId:'fake'},runTurnRef:{current:text=>sent.push(text)},setCallState:value=>state.current=value,setMicStatus:value=>micState=value,setMicError:()=>{},listenForUtterance:utterance,transcribeBoundRecording:recognize,AbortController,setTimeout:fn=>{timers.push(fn);return 0;},clearTimeout:()=>{}};
+    const env={prefsRef:{current:{pauseMs:2000}},autoMic:true,readyForVoice:true,listenTurn:true,micError:'',captureRef:capture,stateRef:state,document:{hidden:false},languagesRef:{current:{input:'zh'}},session:{contactId:'fake'},runTurnRef:{current:text=>sent.push(text)},setCallState:value=>state.current=value,setMicStatus:value=>micState=value,setMicError:()=>{},listenForUtterance:utterance,transcribeBoundRecordingDetail:recognize,AbortController,setTimeout:fn=>{timers.push(fn);return 0;},clearTimeout:()=>{}};
     const runEffect=()=>Function(...Object.keys(env), effectSource)(...Object.values(env));
-    let cleanup=runEffect();void timers.shift()();startCallback();resolveClip(new Blob(['test']));await tick();resolveText(' hello ');await tick();
+    let cleanup=runEffect();void timers.shift()();startCallback();resolveClip(new Blob(['test']));await tick();resolveText({text:' hello ',voiceHint:'开心'});await tick();
     assert.deepEqual(sent,['hello'],'recognized speech submits without confirmation');cleanup();
     env.readyForVoice=false;assert.equal(runEffect(),undefined,'mute/text/replay do not listen');env.readyForVoice=true;
     for(const cancel of [()=>{cleanup();},()=>{env.document.hidden=true;},()=>{state.current='ENDED';}]) {
         env.document.hidden=false;state.current='IDLE';timers=[];
-        cleanup=runEffect();void timers.shift()();startCallback();resolveClip(new Blob(['test']));await tick();cancel();resolveText('late');await tick();cleanup();
+        cleanup=runEffect();void timers.shift()();startCallback();resolveClip(new Blob(['test']));await tick();cancel();resolveText({text:'late',voiceHint:''});await tick();cleanup();
         assert.deepEqual(sent,['hello'],'late recognition must not send');
     }
     const engine=fs.readFileSync(path.join(__dirname,'../lib/chat-engine.ts'),'utf8');

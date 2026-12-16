@@ -1,0 +1,32 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const ts = require('typescript');
+const source = fs.readFileSync('lib/overlay-dictation.ts', 'utf8');
+const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const api = {};
+let recorded, delivered;
+const result = {text:'我回来了',voiceHint:'用户说话时带有开心情绪'};
+global.window = {AndroidShell:{finishOverlayTranscript:(...args)=>{delivered=args;return true;}}};
+new Function('exports','require',js)(api, id => {
+  assert.equal(id,'@/lib/stt-cloud');
+  return {transcribeBoundRecordingDetail:async(blob,signal,characterId)=>{recorded={blob,signal,characterId};return result;}};
+});
+(async()=>{
+ const controller = new AbortController();
+ assert.deepEqual(await api.transcribeOverlayAudioDetail(btoa('audio'),'audio/mp4',controller.signal,'char-1'),result);
+ assert.equal(await recorded.blob.text(),'audio');
+ assert.equal(recorded.characterId,'char-1');
+ assert.equal(recorded.signal,controller.signal);
+ await assert.rejects(api.transcribeOverlayAudioDetail('','audio/mp4',controller.signal),/无效/);
+ api.finishOverlayTranscript('recording-1',result.text);
+ assert.deepEqual(delivered,['recording-1',result.text,'']);
+ const hook=fs.readFileSync('components/chat/use-shell-call-overlay.ts','utf8');
+ assert.match(hook,/recognized\?\.text === text \? recognized.hint/);
+ assert.match(hook,/recognized = undefined;\s*if \(text\) handlers.onReply\(text, hint\)/);
+ const voice=fs.readFileSync('components/chat/voice-call-screen.tsx','utf8');
+ assert.match(voice,/onReply: \(text, hint\) => \{ replyQueue.submit\(text, hint\)/);
+ const replay=fs.readFileSync('components/call-replay-app.tsx','utf8');
+ assert.match(replay,/message.origin !== "call" \|\| message.role !== "user"/);
+ assert.match(replay,/createdAt >= active.createdAt && createdAt <= end/);
+ console.log('PASS native audio detail preserves voice hints, validates audio and completes through existing bridge without duplicate send');
+})().catch(error=>{console.error(error);process.exitCode=1;});

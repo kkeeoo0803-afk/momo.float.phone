@@ -7,11 +7,14 @@ assert.ok(!voice.includes('CallHistoryPopover'),'in-call history chevron removed
 const group=fs.readFileSync('components/chat/group-call-screen.tsx','utf8');
 assert.ok(!group.includes('CallHistoryPopover'),'in-call history chevron removed for group calls');
 const mini=fs.readFileSync('components/chat/call-mini-window.tsx','utf8');
-assert.match(mini,/splitCallSpeech\(caption \|\| ""\)\.slice\(-4\)/);
+assert.match(mini,/splitCallSpeech\(caption \|\| ""\)\.slice\(-1\)/);
+assert.match(mini,/activeCaption\?\.trim\(\)/);
 assert.match(mini,/background: "transparent"[\s\S]{0,100}backdropFilter: "none"/);
 assert.match(mini,/captionLines\.map/);
 const native=fs.readFileSync('android-shell/app/src/main/java/app/floatphone/shell/CallOverlayService.kt','utf8');
 assert.match(native,/SpeechRecognizer/);
 assert.match(native,/onPartialResults/);
-assert.match(native,/input\.append\(clean\)[\s\S]{0,120}submitReply\(\)/);
+assert.match(native,/ShellBus\.dispatchOverlayEvent\("reply", JSONObject\(\)\.put\("text", clean\)/);
+assert.match(native,/setVoiceMode\(true\)/);
+assert.match(native,/SOFT_INPUT_STATE_ALWAYS_HIDDEN/);
 console.log('PASS call UI: transcript grouping, hidden header chevron, web floating sentence bubbles/transparent outer, Android live recognition/autosend hooks');

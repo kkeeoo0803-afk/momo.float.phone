@@ -717,10 +717,14 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
 
             let aiResponseText: string;
             try {
+            const turnVoice = resolveVoiceConfig(session.contactId);
             aiResponseText = flattenCompletionResult(await generateChatCompletion({ ...session, streamOnline }, messagesRef.current, {
                 appTags: ["chat", "voice"],
                 ephemeralSystemNote: [
                     voiceHint,
+                    turnVoice?.provider === "Minimax" && /^speech-2\.8-(hd|turbo)$/i.test(turnVoice.model?.trim() || "")
+                        ? "根据角色当下情绪在台词中自然加入英文半角语气标签，例如轻笑 (chuckle)、大笑 (laughs)、惊讶 (gasps)、叹气 (sighs)。标签紧贴对应台词，不单独成行，每轮最多一个，平静时可省略。"
+                        : "",
                     '当前正在语音通话。一行只说一句完整的口语，每句用句末标点结尾并换行。长回复逐句发送，不要挤成一段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
                     opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,
                     callLanguageNote(turnLanguages.output),
@@ -1245,7 +1249,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             callStartRef.current ? Math.floor((Date.now() - callStartRef.current) / 1000) : 0,
         ),
         // 浮窗里发来的消息一律进队列：忙时排队、空闲时自动补发，不再静默丢弃
-        onReply: (text) => { replyQueue.submit(text); },
+        onReply: (text, hint) => { replyQueue.submit(text, hint); },
         onHangup: () => hangupRef.current(),
         onRestore,
         onTick: (seconds) => {
@@ -1570,7 +1574,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 )}
 
                 <div className="voice-call-actions-wrap">
-                    {callState === "USER_SPEAKING" && (
+                    {callState === "USER_SPEAKING" && inputMode === "voice" && !isMuted && micStatus !== "正在识别…" && (
                         <div className="voice-user-speaking-wave" role="status" aria-label="正在聆听你说话">
                             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].map((bar) => (
                                 <i key={bar} style={{ ["--wave-index" as string]: bar } as React.CSSProperties} />

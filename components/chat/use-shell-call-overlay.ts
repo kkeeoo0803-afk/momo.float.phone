@@ -29,7 +29,7 @@ import {
     updateShellCallCaption,
     updateShellCallOverlayPending,
 } from "@/lib/shell-call-overlay";
-import { finishOverlayTranscript, transcribeOverlayAudio } from "@/lib/overlay-dictation";
+import { finishOverlayTranscript, transcribeOverlayAudioDetail } from "@/lib/overlay-dictation";
 
 type UseShellCallOverlayParams = {
     /** 通话是否已接通（CONNECTING / ENDED 之外的状态） */
@@ -41,7 +41,7 @@ type UseShellCallOverlayParams = {
     /** 读当前已通话秒数（用 getter 而不是值：值每秒都变，进依赖会重建浮窗） */
     getDuration: () => number;
     /** 原生浮窗里的快捷回复：应与界面输入走同一条通路 */
-    onReply: (text: string) => void;
+    onReply: (text: string, hint?: string) => void;
     onShot?: (valid: () => boolean) => Promise<void>;
     onHangup: () => void;
     onRestore?: () => void;
@@ -209,6 +209,7 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
         if (!supported) return;
         ensureShellOverlayListener();
         let pending: { id?: string; controller: AbortController } | undefined;
+        let recognized: { text: string; hint: string } | undefined;
         let alive = true;
         let busy = false;
         let lastShot = 0;
@@ -229,7 +230,9 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                 }
                 case "reply": {
                     const text = (event.text || "").trim();
-                    if (text) handlers.onReply(text);
+                    const hint = recognized?.text === text ? recognized.hint : undefined;
+                    recognized = undefined;
+                    if (text) handlers.onReply(text, hint);
                     return;
                 }
                 case "tick": {
@@ -247,8 +250,17 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                     pending = { id, controller };
                     const valid = () => !controller.signal.aborted && handlersRef.current.active
                         && (!event.callId || event.callId === callIdRef.current);
-                    void (event.transcript ? Promise.resolve(correctRecognition(event.transcript)) : transcribeOverlayAudio(event.audio || "", event.mime || "audio/mp4", controller.signal, handlers.characterId))
-                        .then(text => { if (valid()) finishOverlayTranscript(id, text); })
+                    recognized = undefined;
+                    void (event.transcript ? Promise.resolve({ text: correctRecognition(event.transcript), voiceHint: "" }) : transcribeOverlayAudioDetail(event.audio || "", event.mime || "audio/mp4", controller.signal, handlers.characterId))
+                        .then(result => {
+                            if (!valid()) return;
+                            if (!result.text.trim()) {
+                                finishOverlayTranscript(id, "", "未识别到文字，请再说一次");
+                                return;
+                            }
+                            recognized = { text: result.text.trim(), hint: result.voiceHint };
+                            finishOverlayTranscript(id, result.text);
+                        })
                         .catch(error => { if (valid()) finishOverlayTranscript(id, "", error instanceof Error ? error.message : "语音转写失败"); });
                     return;
                 }
