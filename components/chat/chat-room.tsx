@@ -1539,7 +1539,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
     const [editingResponseBatchId, setEditingResponseBatchId] = useState<string | null>(null);
     const [editingResponseRoundId, setEditingResponseRoundId] = useState<string | null>(null);
     const [editingResponseContent, setEditingResponseContent] = useState("");
-    const [expandedVoiceCallIds, setExpandedVoiceCallIds] = useState<Set<string>>(new Set());
+    // 通话回放与收藏由桌面 App 管理，聊天室不再维护展开状态。
     const [expandedBlacklistEventIds, setExpandedBlacklistEventIds] = useState<Set<string>>(new Set());
     const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(false);
@@ -6688,146 +6688,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                     </button>
                 )}
                 {!offlineMode && projectedMessages.map((msg, idx) => {
-                    // ── Voice call group: collapsed widget ──
-                    const vcGroup = voiceCallGroups.groups.find(g => g.startIdx === idx);
-                    if (vcGroup) {
-                        const isExpanded = expandedVoiceCallIds.has(vcGroup.startId);
-                        // 展开只渲染这条通话自己的消息（memberIndices）。
-                        // 早先按 [startIdx, endIdx] 整段切片，会把通话期间在聊天室发的
-                        // 消息也塞进通话面板里，看着像「聊天室消息被归为通话记录」（用户实报）。
-                        const groupMessages = vcGroup.memberIndices
-                            .map(i => projectedMessages[i])
-                            .filter(Boolean) as RenderChatMessage[];
-                        // 条数用全量统计（vcGroup.chatCount）：窗口只加载了几十条，
-                        // 按窗口算的话 700 分钟的通话会显示成「12条消息」，严重失真。
-                        const chatCount = vcGroup.chatCount;
-                        return (
-                            <div key={`vc-${vcGroup.startId}`} className="flex flex-col gap-2">
-                                <div
-                                    onPointerDown={(e) => { e.stopPropagation(); handleMessagePointerDown(e, `vc-${vcGroup.startId}`); }}
-                                    onPointerUp={(e) => handleMessagePointerUp(e)}
-                                    onPointerCancel={handleMessagePointerCancel}
-                                    onPointerLeave={handleMessagePointerCancel}
-                                    onPointerMove={(e) => {
-                                        if (startPosRef.current) {
-                                            const dx = Math.abs(e.clientX - startPosRef.current.x);
-                                            const dy = Math.abs(e.clientY - startPosRef.current.y);
-                                            if (dx > 10 || dy > 10) handleMessagePointerCancel();
-                                        }
-                                    }}
-                                    onContextMenu={(e) => { e.preventDefault(); openMessageContextMenu(`vc-${vcGroup.startId}`, { x: e.clientX, y: e.clientY }); }}
-                                    onClick={() => {
-                                        if (activeMessageId === `vc-${vcGroup.startId}`) return;
-                                        setExpandedVoiceCallIds(prev => {
-                                            const next = new Set(prev);
-                                            if (next.has(vcGroup.startId)) next.delete(vcGroup.startId);
-                                            else next.add(vcGroup.startId);
-                                            return next;
-                                        });
-                                    }}
-                                    className="chat-sys-msg call-history-card flex items-center justify-center gap-[6px] py-[6px] px-[14px] mx-auto rounded-2xl cursor-pointer relative"
-                                    {...(activeMessageId === `vc-${vcGroup.startId}` ? { "data-active": "" } : {})}
-                                >
-                                    {vcGroup.callType === "video" ? (
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                                            <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                                        </svg>
-                                    ) : (
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-                                        </svg>
-                                    )}
-                                    {/* 补偿显示：通话被聊天室消息切断后会分成多段，但每一段都要能
-                                        看出这通电话的全貌——否则用户从第 2 段开始看，就不知道
-                                        总共打了多久、聊了多少条了。全程总时长与总条数放在每段上，
-                                        段落编号用来表明「这是一通电话的第几段」。 */}
-                                    <span>
-                                        {vcGroup.callType === "video" ? "视频通话" : "语音通话"}
-                                        {vcGroup.duration ? ` · 全程${vcGroup.duration}` : ""}
-                                        {` · 共${vcGroup.totalChatCount}条`}
-                                        {vcGroup.segmentCount > 1 ? ` · 第${vcGroup.segmentIndex}/${vcGroup.segmentCount}段` : ""}
-                                        {/*「无结束记录」只标在最后一段：前面几段后面还有内容，
-                                           标在每段上会让人以为每段都没结束。*/}
-                                        {vcGroup.interrupted && vcGroup.segmentIndex === vcGroup.segmentCount ? " · 无结束记录" : ""}
-                                    </span>
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                                        className="ui-chevron-down-flip" {...(isExpanded ? { "data-open": "" } : {})}>
-                                        <polyline points="6 9 12 15 18 9" />
-                                    </svg>
-                                    {activeMessageId === `vc-${vcGroup.startId}` && renderDeleteOnlyContextMenu(() => {
-                                        const groupMsgIds = groupMessages.map(m => m.id);
-                                        void deleteWeixinCloudBeforeLocal(groupMessages, () => {
-                                            groupMsgIds.forEach(id => deleteChatMessage(id));
-                                            setMessages(prev => prev.filter(m => !groupMsgIds.includes(m.id)));
-                                        });
-                                    })}
-                                </div>
-                                {isExpanded && (
-                                    <div className="chat-vc-group-border">
-                                        {groupMessages.map((gMsg) => (
-                                            uiRole(gMsg) === "system" ? (
-                                                <div key={gMsg.id} className="flex justify-center">
-                                                    <div
-                                                        onPointerDown={(e) => { e.stopPropagation(); handleMessagePointerDown(e, gMsg.id); }}
-                                                        onPointerUp={(e) => handleMessagePointerUp(e)}
-                                                        onPointerCancel={handleMessagePointerCancel}
-                                                        onPointerLeave={handleMessagePointerCancel}
-                                                        onPointerMove={(e) => {
-                                                            if (startPosRef.current) {
-                                                                const dx = Math.abs(e.clientX - startPosRef.current.x);
-                                                                const dy = Math.abs(e.clientY - startPosRef.current.y);
-                                                                if (dx > 10 || dy > 10) handleMessagePointerCancel();
-                                                            }
-                                                        }}
-                                                        onContextMenu={(e) => { e.preventDefault(); openMessageContextMenu(gMsg.id, { x: e.clientX, y: e.clientY }); }}
-                                                        className="chat-sys-msg relative cursor-pointer"
-                                                        {...(activeMessageId === gMsg.id ? { "data-active": "" } : {})}
-                                                    >
-                                                        {formatSysMsgForUI(gMsg.content, gMsg)}
-                                                        {activeMessageId === gMsg.id && renderDeleteOnlyContextMenu(() => handleDeleteMessage(getStoredActionMessageId(gMsg)))}
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <div key={gMsg.id} className={`flex ${gMsg.role === "user" ? "justify-end" : "justify-start"}`}>
-                                                    <div className="flex flex-col min-w-0 max-w-[75%]">
-                                                        {session.isGroup && gMsg.role !== "user" && (
-                                                            <span className="chat-group-sender-name">{gMsg.senderName || ""}{renderGroupRoleBadge(gMsg.senderCharacterId)}</span>
-                                                        )}
-                                                        <div
-                                                            onPointerDown={(e) => { e.stopPropagation(); handleMessagePointerDown(e, gMsg.id); }}
-                                                            onPointerUp={(e) => handleMessagePointerUp(e)}
-                                                            onPointerCancel={handleMessagePointerCancel}
-                                                            onPointerLeave={handleMessagePointerCancel}
-                                                            onPointerMove={(e) => {
-                                                                if (startPosRef.current) {
-                                                                    const dx = Math.abs(e.clientX - startPosRef.current.x);
-                                                                    const dy = Math.abs(e.clientY - startPosRef.current.y);
-                                                                    if (dx > 10 || dy > 10) handleMessagePointerCancel();
-                                                                }
-                                                            }}
-                                                            onContextMenu={(e) => { e.preventDefault(); openMessageContextMenu(gMsg.id, { x: e.clientX, y: e.clientY }); }}
-                                                            className={`chat-bubble-role-${gMsg.role} py-2 px-3 rounded-md break-words relative cursor-pointer`}
-                                                            {...(activeMessageId === gMsg.id ? { "data-active": "" } : {})}
-                                                        >
-                                                            <BilingualTextBlock
-                                                                text={gMsg.displayProjected ? gMsg.content : renderDisplayText(gMsg.content, gMsg.role === "user" ? 1 : 2, false)}
-                                                                mode="markdown"
-                                                                defaultExpanded={session.collapseBilingualTranslation !== false ? false : true}
-                                                            />
-                                                            {activeMessageId === gMsg.id && renderBubbleContextMenu(gMsg, { allowMultiSelect: false })}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            )
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    }
-
-                    // Skip messages that belong to a voice call group (rendered above)
-                    if (voiceCallGroups.memberSet.has(idx)) return null;
+                    // 通话正文保留用于上下文，回放统一由桌面「通话回放」展示。
+                    if (voiceCallGroups.memberSet.has(idx) || msg.origin === "call") return null;
 
                     const renderMsg = msg;
                     const isSystemInstruction = isSystemInstructionMessage(renderMsg);

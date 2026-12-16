@@ -46,6 +46,7 @@ import { WalletApp } from "@/components/wallet-app";
 import { PhotoWallApp } from "@/components/photo-wall-app";
 import { MemoArchiveApp } from "@/components/memo-archive-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
+import { CallReplayApp } from "@/components/call-replay-app";
 import { ArchiveRoomApp } from "@/components/archive-room-app";
 import { LifeEngineApp } from "@/components/life/life-engine-app";
 import { GameHubApp } from "@/components/game/game-hub-app";
@@ -4277,6 +4278,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       return <MusicApp onClose={() => setActiveApp(null)} />;
     }
 
+    if (activeApp === "call_replay") {
+      return <CallReplayApp onClose={() => setActiveApp(null)} />;
+    }
     if (activeApp === "calendar") {
       return <PhoneCalendarApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
     }

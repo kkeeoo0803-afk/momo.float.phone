@@ -216,6 +216,12 @@ export async function deleteMediaRef(ref: string | undefined, options: { force?:
         referencedByPhotoWall = state.wallBackgroundRef === ref || state.photos.some(photo => photo.mediaRef === ref);
     } catch { /* If a damaged storage record cannot be read, still honor explicit retention metadata. */ }
     if (!options.force && (entry?.retainedBy?.length || referencedByPhotoWall)) return;
+    if (!options.force) {
+        const { hydrateKvDb } = await import("./kv-db");
+        await hydrateKvDb();
+        const { isCallReplayAudioProtected } = await import("./call-audio-storage");
+        if (isCallReplayAudioProtected(ref)) return;
+    }
     await table.delete(id);
 }
 

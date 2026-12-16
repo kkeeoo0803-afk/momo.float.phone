@@ -422,7 +422,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         const audioBlob = await combineCallAudio(clips);
                         if (audioBlob && stateRef.current !== "ENDED") {
                             void persistCallAudio(audioBlob, {
-                                sessionId: session.id, characterId: r.characterId,
+                                sessionId: session.id, characterId: r.characterId, text: displayText,
+                            speaker: remarkFor(r.characterId, r.characterName),
                             }).then(ref => {
                                 if (!ref) return;
                                 const target = loadChatMessages(session.id).find(item => item.id === aiMsg.id);

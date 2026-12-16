@@ -1,6 +1,7 @@
 import type { CustomAppIconId } from "@/lib/custom-app-types";
 
 export type IconId =
+  | "call_replay"
   | "chat"
   | "favorites"
   | "diary"
@@ -73,7 +74,7 @@ export type IconMeta = {
   path?: string;
 };
 
-export const PAGE_1_DEFAULT: IconId[] = ["chat", "favorites", "diary", "music", "calendar", "checkphone", "shopping", "reading", "interview_magazine"];
+export const PAGE_1_DEFAULT: IconId[] = ["call_replay", "chat", "favorites", "diary", "music", "calendar", "checkphone", "shopping", "reading", "interview_magazine"];
 
 export const PAGE_2_DEFAULT: IconId[] = [
   "cocreate",
@@ -93,6 +94,7 @@ export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "
 export const DOCK_DEFAULT: IconId[] = ["settings", "theme", "resources", "characters"];
 
 export const ICONS: Record<IconId, IconMeta> = {
+  call_replay: { id: "call_replay", label: "通话回放", tone: "var(--c-icon-teal)", placeholder: false },
   chat: { id: "chat", label: "\u804a\u5929", tone: "var(--c-icon-green)", placeholder: false },
   favorites: { id: "favorites", label: "收藏", tone: "var(--c-icon-amber)", placeholder: false },
   diary: { id: "diary", label: "手记", tone: "var(--c-icon-violet)", placeholder: false },
@@ -155,4 +157,4 @@ export const ICONS: Record<IconId, IconMeta> = {
 };
 
 /** 后加的内置 App：老用户布局已存库，需要一次性补到桌面（见 appendMissingBuiltinIcons）。 */
-export const NEW_BUILTIN_ICON_IDS: IconId[] = ["wallet", "photowall", "memo_archive", "anonymous_qa", "archive_room", "life"];
+export const NEW_BUILTIN_ICON_IDS: IconId[] = ["call_replay", "wallet", "photowall", "memo_archive", "anonymous_qa", "archive_room", "life"];

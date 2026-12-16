@@ -42,20 +42,11 @@ const MENU_ITEM: CSSProperties = {
 };
 
 const REPLAY_BTN: CSSProperties = {
-    position: "absolute",
-    right: 4,
-    bottom: 4,
-    width: 24,
-    height: 24,
-    borderRadius: "50%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    border: "1px solid rgba(255,255,255,0.3)",
-    background: "rgba(0,0,0,0.45)",
-    color: "#fff",
-    cursor: "pointer",
-    padding: 0,
+    display: "flex", alignItems: "center", justifyContent: "flex-end",
+    alignSelf: "flex-end", marginTop: 5, marginLeft: "auto",
+    width: 32, height: 26, border: "none", borderRadius: 0,
+    background: "transparent", color: "inherit", fontSize: 14,
+    cursor: "pointer", padding: 0,
 };
 
 const EDIT_BTN_MUTED: CSSProperties = {
@@ -210,7 +201,7 @@ export function CallSubtitleItem({
             <div
                 className={`call-subtitle ${hasAction ? "call-subtitle-stacked" : ""}`}
                 data-role={role}
-                style={{ position: "relative", touchAction: canOpenMenu ? "pan-y" : undefined }}
+                style={{ position: "relative", width: onReplay ? "100%" : undefined, boxSizing: "border-box", display: "flex", flexDirection: "column", touchAction: canOpenMenu ? "pan-y" : undefined }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={clearPress}
@@ -245,26 +236,9 @@ export function CallSubtitleItem({
                         onClick={(e) => { e.stopPropagation(); onReplay(); }}
                         aria-label={replaying ? "正在重听" : "重听这一句"}
                         title={replaying ? "正在重听" : "重听这一句"}
-                        style={{
-                            ...REPLAY_BTN,
-                            ...(replaying ? { background: "rgba(59,130,246,0.85)", borderColor: "rgba(59,130,246,0.9)" } : {}),
-                        }}
+                        style={{ ...REPLAY_BTN, opacity: replaying ? 0.55 : 1 }}
                     >
-                        {replaying ? (
-                            /* 播放中：声波 */
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                            </svg>
-                        ) : (
-                            /* 待播：喇叭 + 重播箭头 */
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                <path d="M19 12a7 7 0 0 0-7-7" />
-                                <polyline points="19 5 19 9 15 9" />
-                            </svg>
-                        )}
+                        <span aria-hidden>▶</span>
                     </button>
                 )}
             </div>

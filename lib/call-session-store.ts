@@ -14,6 +14,10 @@
 
 "use client";
 
+import { startCallReplay, finishCallReplay } from "./call-audio-storage";
+import { loadChatSessions } from "./chat-storage";
+import { loadCharacters } from "./character-storage";
+
 export type ActiveCallKind = "voice" | "video";
 
 export type ActiveCall = {
@@ -75,6 +79,12 @@ export function startCall(input: {
         minimized: false,
         callId: `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     };
+    try {
+        const session = loadChatSessions().find(item => item.id === input.sessionId);
+        const character = loadCharacters().find(item => item.id === input.characterId);
+        startCallReplay({ id: activeCall.callId, sessionId: activeCall.sessionId, characterId: activeCall.characterId,
+            title: session?.alias || session?.groupName || character?.name || "通话", kind: activeCall.kind, createdAt: Date.now() });
+    } catch (error) { console.warn("[CallReplay] archive start failed", error); }
     emit();
 }
 
@@ -101,6 +111,7 @@ export function restoreCall(): void {
 export function endCall(): void {
     const ended = activeCall;
     if (!ended) return;
+    try { finishCallReplay(ended.callId); } catch (error) { console.warn("[CallReplay] archive finish failed", error); }
     activeCall = null;
     emit();
     if (typeof window !== "undefined") {

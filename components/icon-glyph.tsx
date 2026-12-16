@@ -54,6 +54,7 @@ type IconGlyphProps = {
 };
 
 const MDI_PATHS: Record<IconId, string> = {
+  call_replay: mdiPlayCircle,
   settings: mdiCogOutline,
   chat: mdiMessageProcessing,
   favorites: mdiBookmark,

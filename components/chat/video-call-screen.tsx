@@ -586,7 +586,8 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                     const audioBlob = await combineCallAudio(clips);
                     if (audioBlob && stateRef.current !== "ENDED") {
                         void persistCallAudio(audioBlob, {
-                            sessionId: session.id, characterId: session.contactId,
+                            sessionId: session.id, characterId: session.contactId, text: displayText,
+                            speaker: character.name,
                         }).then(ref => {
                             if (!ref) return;
                             const targetId = speechMessageIds[0];
