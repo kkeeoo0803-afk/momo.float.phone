@@ -680,6 +680,7 @@ export function getSystemInstructionPromptContent(content: string): string {
 
 export function getChatMessagePreview(msg: ChatMessage): string {
     if (isReadingDiscussMessage(msg)) return "";
+    if (msg.origin === "call" && msg.role !== "system") return "[通话中的对话]";
 
     const userName = (() => { try { return resolveUserIdentity()?.name; } catch { return undefined; } })();
     const toYou = (text: string) => userName ? text.replace(new RegExp(userName, "g"), "你") : text;
@@ -796,6 +797,7 @@ function hasPreviewText(text: string | undefined): boolean {
 }
 
 function isSessionPreviewCandidate(msg: ChatMessage): boolean {
+    if (msg.origin === "call" && msg.role !== "system") return false;
     if (isReadingDiscussMessage(msg)) return false;
     if (msg.mediaType === "tool_result" || msg.mediaType === "tool_call") return false;
     if (msg.mediaType === "tool_notice") return false;

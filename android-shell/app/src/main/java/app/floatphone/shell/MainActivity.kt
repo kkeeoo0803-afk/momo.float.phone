@@ -3050,6 +3050,11 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
 
         @JavascriptInterface
+        fun finishCallScreenshot(id: String, message: String) {
+            CallOverlayService.finishScreenshot(id, message)
+        }
+
+        @JavascriptInterface
         fun updateCallCaption(id: String, caption: String) {
             CallOverlayService.updateCaption(id, caption)
         }

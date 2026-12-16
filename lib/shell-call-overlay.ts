@@ -31,6 +31,7 @@ type ShellBridgeLike = {
     /** 左上角「待发 N」角标（0 = 隐藏）。新壳才有 */
     updateCallSentence?: (id: string, caption: string, sentenceId: string) => void;
     updateCallCaption?: (id: string, caption: string) => void;
+    finishCallScreenshot?: (id: string, message: string) => void;
     updateCallOverlayPending?: (count: number) => void;
     stopCallOverlay?: () => void;
     /** 快捷回复条配色主题（存在壳侧 SharedPreferences） */
@@ -158,6 +159,10 @@ export function startShellCallOverlay(params: {
     } catch {
         return false;
     }
+}
+
+export function finishShellCallScreenshot(id: string, message: string): void {
+    try { bridge()?.finishCallScreenshot?.(id, message); } catch { /* older shell */ }
 }
 
 /** 更新浮窗内容（名称/头像/时长），不重建窗口 */

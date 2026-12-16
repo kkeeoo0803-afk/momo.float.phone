@@ -93,7 +93,7 @@ export async function transcribeVoiceDetail(blob: Blob, signal?: AbortSignal): P
         }
         return {
             text: typeof data.text === "string" ? data.text.trim() : "",
-            emotion: typeof data.emotion === "string" ? data.emotion : "",
+            emotion: typeof data.emotion === "string" ? data.emotion.replace(/<\||\|>/g, "").trim() : "",
             event: typeof data.event === "string" ? data.event : "",
             lang: typeof data.lang === "string" ? data.lang : "",
             sounds: Array.isArray(data.sounds)

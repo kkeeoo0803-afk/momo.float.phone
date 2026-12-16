@@ -217,8 +217,8 @@ class CallOverlayService : Service() {
         private const val MIN_H_DP = 64
         private const val MAX_W_DP = 320
         private const val MAX_H_DP = 460
-        private const val DEFAULT_W_DP = 224
-        private const val DEFAULT_H_DP = 76
+        private const val DEFAULT_W_DP = 192
+        private const val DEFAULT_H_DP = 64
         private const val EDGE_DP = 14
 
         @Volatile
@@ -274,6 +274,15 @@ class CallOverlayService : Service() {
          * 就要变一次），为它排队一个 Service Intent 既慢又没必要。实例不在（没在通话）
          * 时静默忽略。
          */
+        fun finishScreenshot(id: String, message: String) {
+            val service = liveInstance ?: return
+            service.main.post {
+                if (id != service.currentCallId) return@post
+                service.shotPendingAt = 0L
+                if (message.isNotBlank()) service.toast(message)
+            }
+        }
+
         fun updateCaption(id: String, text: String, sentenceId: String = "") {
             val service = liveInstance ?: return
             service.main.post {
@@ -812,6 +821,7 @@ class CallOverlayService : Service() {
     private var replyBarX = 0
     private var replyBarY = 0
 
+    private var shotPendingAt = 0L
     private var widthPx = 0
     private var heightPx = 0
     private var posX = 0
@@ -840,8 +850,8 @@ class CallOverlayService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val savedW = prefs.getInt("balanced_v3_w", 0)
-        val savedH = prefs.getInt("balanced_v3_h", 0)
+        val savedW = prefs.getInt("compact_v4_w", 0)
+        val savedH = prefs.getInt("compact_v4_h", 0)
         val savedX = prefs.getInt("x", -1)
         val savedY = prefs.getInt("y", -1)
         widthPx = if (savedW > 0) savedW else dp(DEFAULT_W_DP)
@@ -854,7 +864,7 @@ class CallOverlayService : Service() {
     private fun saveGeometry() {
         runCatching {
             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt("balanced_v3_w", widthPx).putInt("balanced_v3_h", heightPx)
+                .putInt("compact_v4_w", widthPx).putInt("compact_v4_h", heightPx)
                 .putInt("x", posX).putInt("y", posY)
                 .apply()
         }
@@ -981,7 +991,7 @@ class CallOverlayService : Service() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF444444.toInt()) }
             clipToOutline = true
         }
-        layout.addView(bgImage, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = dp(6) })
+        layout.addView(bgImage, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = dp(6) })
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)
@@ -994,8 +1004,8 @@ class CallOverlayService : Service() {
         }
         bubble = TextView(this).apply {
             text = caption.ifBlank { "通话中…" }
-            setTextColor(Color.WHITE); textSize = 14f
-            setPadding(dp(9), dp(8), dp(9), dp(8))
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(dp(7), dp(6), dp(7), dp(6))
             gravity = Gravity.CENTER
             includeFontPadding = false
             maxLines = 12
@@ -1005,7 +1015,7 @@ class CallOverlayService : Service() {
         metaView?.setShadowLayer(3f, 0f, 1f, Color.BLACK)
         metaView?.gravity = Gravity.CENTER
         info.addView(bubble, LinearLayout.LayoutParams(-1, -1))
-        layout.addView(info, FrameLayout.LayoutParams(-1, -1).apply { leftMargin = dp(64); topMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6) })
+        layout.addView(info, FrameLayout.LayoutParams(-1, -1).apply { leftMargin = dp(52); topMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6) })
 
         // 左上角「待发 N」角标。
         // 之前只有网页小窗有，切到原生浮窗后从回复条发的消息在排队时毫无提示，
@@ -1199,8 +1209,8 @@ class CallOverlayService : Service() {
                         } else if (!longPressFired) {
                             val localX = event.rawX - originX
                             val localY = event.rawY - originY
-                            val avatarHit = localX in dp(12).toFloat()..dp(84).toFloat()
-                                && localY in dp(12).toFloat()..dp(84).toFloat()
+                            val avatarHit = localX in 0f..dp(52).toFloat()
+                                && localY in 0f..heightPx.toFloat()
                             val now = android.os.SystemClock.elapsedRealtime()
                             val isDoubleAvatarTap = avatarHit && lastAvatarTapAt > 0L && now - lastAvatarTapAt <= 380L
                                 && kotlin.math.abs(event.rawX - lastTapX) <= dp(40)
@@ -1208,8 +1218,13 @@ class CallOverlayService : Service() {
                             if (isDoubleAvatarTap) {
                                 lastAvatarTapAt = 0L
                                 if (currentCallId.isBlank() || !ShellBus.isWebAlive()) toast("通话页面不可用，未发送")
-                                else ShellBus.dispatchOverlayEvent("callShot", JSONObject()
-                                    .put("callId", currentCallId).put("text", System.currentTimeMillis().toString()))
+                                else if (shotPendingAt > 0L && now - shotPendingAt < 30000L) toast("正在处理截图，请稍候")
+                                else {
+                                    shotPendingAt = now
+                                    toast("正在截图…")
+                                    ShellBus.dispatchOverlayEvent("callShot", JSONObject()
+                                        .put("callId", currentCallId).put("text", System.currentTimeMillis().toString()))
+                                }
                             } else {
                                 lastAvatarTapAt = if (avatarHit) now else 0L
                                 lastTapX = event.rawX

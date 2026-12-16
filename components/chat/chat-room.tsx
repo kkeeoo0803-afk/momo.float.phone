@@ -369,6 +369,12 @@ type ManagedGenerationOptions = {
 const activeGenerationRuns = new Map<string, ActiveGenerationRun>();
 const activeOfflineGenerationRuns = new Map<string, Omit<ActiveGenerationRun, "pendingNativeToolCalls">>();
 
+subscribeActiveCall(() => {
+    for (const [sessionId, run] of activeGenerationRuns) {
+        if (isCallActiveForSession(sessionId)) run.controller.abort();
+    }
+});
+
 function generationLockKey(sessionId: string): string {
     return GENERATING_PREFIX + sessionId;
 }
@@ -413,7 +419,7 @@ function createGenerationRun(sessionId: string): ActiveGenerationRun {
 
 function isGenerationRunActive(sessionId: string, runId: string): boolean {
     const run = activeGenerationRuns.get(sessionId);
-    return Boolean(run && run.runId === runId && !run.controller.signal.aborted);
+    return Boolean(run && run.runId === runId && !run.controller.signal.aborted && !isCallActiveForSession(sessionId));
 }
 
 function finishGenerationRun(sessionId: string, runId: string): boolean {
@@ -3620,6 +3626,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
         onDecline,
         retryInstruction,
     }: ManagedGenerationOptions) => {
+        if (isCallActiveForSession(session.id)) return;
         if (inspection || reversePhone || reverseInvitation) return;
         if (isGeneratingRef.current) {
             if (activeGenerationRuns.has(session.id)) return;
@@ -3999,6 +4006,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
     };
 
     const triggerAIResponse = async () => {
+        if (isCallActiveForSession(session.id)) return;
         if (inspection || reversePhone || reverseInvitation) return;
         if (isGeneratingRef.current) {
             if (activeGenerationRuns.has(session.id)) return;

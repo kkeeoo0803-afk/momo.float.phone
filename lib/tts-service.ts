@@ -398,9 +398,12 @@ if (typeof window !== "undefined") installUnlockListener();
 function decodeAudio(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
     // Support both the promise and legacy callback forms (older webkitAudioContext).
     return new Promise((resolve, reject) => {
-        const ret = ctx.decodeAudioData(data, resolve, reject);
+        const timer = setTimeout(() => reject(new Error("音频解码超时")), 15000);
+        const succeed = (buffer: AudioBuffer) => { clearTimeout(timer); resolve(buffer); };
+        const fail = (error: DOMException) => { clearTimeout(timer); reject(error); };
+        const ret = ctx.decodeAudioData(data, succeed, fail);
         if (ret && typeof (ret as Promise<AudioBuffer>).then === "function") {
-            (ret as Promise<AudioBuffer>).then(resolve, reject);
+            (ret as Promise<AudioBuffer>).then(succeed, fail);
         }
     });
 }
@@ -426,10 +429,14 @@ function playAudioBlobElement(blob: Blob): { promise: Promise<void>; abort: () =
     audio.src = url;
 
     let settled = false;
+    let watchdog: ReturnType<typeof setInterval> | undefined;
+    let lastPosition = 0;
+    let lastProgress = Date.now();
     let resolveFn: () => void = () => {};
     const finalize = () => {
         if (settled) return;
         settled = true;
+        clearInterval(watchdog);
         audio.onended = null;
         audio.onerror = null;
         URL.revokeObjectURL(url);
@@ -440,6 +447,10 @@ function playAudioBlobElement(blob: Blob): { promise: Promise<void>; abort: () =
         resolveFn = resolve;
         audio.onended = finalize;
         audio.onerror = finalize;
+        watchdog = setInterval(() => {
+            if (audio.currentTime > lastPosition) { lastPosition = audio.currentTime; lastProgress = Date.now(); }
+            if (audio.ended || (Number.isFinite(audio.duration) && audio.duration > 0 && audio.currentTime >= audio.duration) || Date.now() - lastProgress > 30000) finalize();
+        }, 1000);
         audio.play().catch(() => {
             finalize();
         });
@@ -468,6 +479,7 @@ export function playAudioBlob(
     let extra: AudioNode[] = [];
     let morphCleanup: (() => void) | null = null;
     let fallbackAbort: (() => void) | null = null;
+    let playbackWatchdog: ReturnType<typeof setInterval> | undefined;
 
     const cleanupWebAudio = () => {
         if (morphCleanup) { try { morphCleanup(); } catch {} morphCleanup = null; }
@@ -489,6 +501,7 @@ export function playAudioBlob(
     const finalize = () => {
         if (settled) return;
         settled = true;
+        clearInterval(playbackWatchdog);
         cleanupWebAudio();
         if (fallbackAbort) { fallbackAbort(); fallbackAbort = null; }
         resolveFn();
@@ -516,7 +529,7 @@ export function playAudioBlob(
                 gain.gain.value = _ttsVolume;
                 // A short boundary envelope prevents non-zero first/last samples
                 // from creating clicks. The interior samples and user volume stay unchanged.
-                const startAt = ctx.currentTime + 0.03;
+                let startAt = ctx.currentTime + 0.03;
                 const edge = ctx.createGain();
                 const fade = Math.min(0.005, audioBuffer.duration / 4);
                 edge.gain.setValueAtTime(0, startAt);
@@ -535,7 +548,18 @@ export function playAudioBlob(
                         : planCallRoute(opts.route || []);
                     let tail2: AudioNode | null = null;
                     try {
-                        const morph = await createMorphChain(ctx);
+                        let expired = false;
+                        let timer: ReturnType<typeof setTimeout> | undefined;
+                        const setup = createMorphChain(ctx).then(value => {
+                            if (expired || settled) { value?.dispose(); return null; }
+                            return value;
+                        });
+                        let morph: Awaited<ReturnType<typeof createMorphChain>>;
+                        try {
+                            morph = await Promise.race([setup, new Promise<null>(resolve => {
+                                timer = setTimeout(() => { expired = true; resolve(null); }, 5000);
+                            })]);
+                        } finally { clearTimeout(timer); }
                         if (morph && !settled) {
                             edge.connect(morph.input);
                             extra.push(morph.input, morph.output);
@@ -550,11 +574,23 @@ export function playAudioBlob(
                     // If HRTF is unavailable, retain clean unprocessed playback.
                     if (tail2) tail = tail2;
                 }
+                startAt = ctx.currentTime + 0.03;
+                edge.gain.cancelScheduledValues(0);
+                edge.gain.setValueAtTime(0, startAt);
+                edge.gain.linearRampToValueAtTime(1, startAt + fade);
+                edge.gain.setValueAtTime(1, startAt + audioBuffer.duration - fade);
+                edge.gain.linearRampToValueAtTime(0, startAt + audioBuffer.duration);
                 tail.connect(gain);
                 gain.connect(ctx.destination);
                 _activeGain = gain;
                 source.onended = finalize;
                 source.start(startAt);
+                let lastClock = ctx.currentTime;
+                let lastProgress = Date.now();
+                playbackWatchdog = setInterval(() => {
+                    if (ctx.currentTime > lastClock) { lastClock = ctx.currentTime; lastProgress = Date.now(); }
+                    if (ctx.currentTime >= startAt + audioBuffer.duration + 0.25 || Date.now() - lastProgress > 30000) finalize();
+                }, 1000);
             } catch {
                 // Web Audio 走不通（resume 被拒/解码失败等）时回落媒体元素播放：
                 // 宁可这一段绕过「iOS 归还麦克风」的优化，也不要静默无声——

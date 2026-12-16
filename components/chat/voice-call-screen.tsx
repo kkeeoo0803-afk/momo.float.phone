@@ -684,14 +684,14 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     // Keep the original-audio archive contract. A single clip can
                     // be stored as before. Multi-clip archives use a lossless WAV
                     // assembled from decoded clips, never concatenated MP3 files.
-                    const audioBlob = await combineCallAudio(clips);
-                    if (audioBlob && stateRef.current !== "ENDED" && !turnSignal.aborted && turnAbortRef.current === turnController) {
+                    void combineCallAudio(clips).then(audioBlob => {
+                    if (audioBlob && stateRef.current !== "ENDED" && !turnSignal.aborted) {
                         void persistCallAudio(audioBlob, {
                             sessionId: session.id, characterId: session.contactId, text: displayText,
                             speaker: character.name,
                         }).then(ref => {
                             if (!ref) return;
-                            if (turnSignal.aborted || turnAbortRef.current !== turnController) { void releaseCallAudioRef(ref); return; }
+                            if (turnSignal.aborted) { void releaseCallAudioRef(ref); return; }
                             const targetId = speechMessageIds[0];
                             const target = targetId && loadChatMessages(session.id).find(item => item.id === targetId);
                             if (!target) { void releaseCallAudioRef(ref); return; }
@@ -700,6 +700,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                             });
                         });
                     }
+                    }).catch(error => console.warn("[CallReplay] audio archive failed", error));
                 } catch (e) {
                     audioAbortRef.current = null;
                     if (stateRef.current !== "ENDED" && !(e instanceof DOMException && e.name === "AbortError")) {
@@ -780,7 +781,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 setCallState("IDLE");
             }
         } finally {
-            if (turnAbortRef.current === turnController) turnAbortRef.current = null;
+            if (turnAbortRef.current === turnController) {
+                turnAbortRef.current = null;
+                if (stateRef.current !== "ENDED") { stateRef.current = "IDLE"; setCallState("IDLE"); }
+            }
         }
     }, [session, iosDevice, processAIResponse, playCallAudio, scheduleNextAutoChat]);
     const openedRef = useRef(false);
@@ -1216,8 +1220,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     const caption = latestLine?.text || "";
     const overlayAvatar = resolveChatCharacterAvatar(character) || null;
     const shellOverlay = useShellCallOverlay({
-        onShot: async valid => {
-            const notify = (text: string) => sendShellNotification("通话截图", text, null, null);
+        onShot: async (valid, showShellCallScreenshotResult) => {
+            const notify = (text: string) => {
+                showShellCallScreenshotResult(text);
+                sendShellNotification("通话截图", text, null, null);
+            };
             const current = () => valid() && stateRef.current !== "ENDED" && stateRef.current !== "CONNECTING" &&
                 loadChatSessions().some(item => item.id === session.id && !item.isGroup && item.contactId === session.contactId);
             try {

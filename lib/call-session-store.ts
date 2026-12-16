@@ -86,6 +86,7 @@ export function startCall(input: {
             title: session?.alias || session?.groupName || character?.name || "通话", kind: activeCall.kind, createdAt: Date.now() });
     } catch (error) { console.warn("[CallReplay] archive start failed", error); }
     emit();
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("chat-call-started", { detail: { sessionId: input.sessionId } }));
 }
 
 /** 缩成悬浮窗：通话继续，仅界面变小窗。 */

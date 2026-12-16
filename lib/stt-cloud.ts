@@ -98,8 +98,27 @@ export async function transcribeBoundRecordingDetail(blob: Blob, signal: AbortSi
     const config = selected ? toCloudSttConfig(loadVoiceConfigs().find(item => item.id === selected)) : null;
     if (slot.sttConfigId && !config) throw new Error("绑定的语音转文字方案不可用，请检查设置或解除绑定以使用自家 VPS");
     try {
-        const detail = config ? null : await transcribeVoiceDetail(blob, signal);
-        const raw = config ? await transcribeAudioBlob(blob, config, signal, language) : detail!.text;
+        let detail = config ? await transcribeAudioBlobDetail(blob, config, signal, language) : await transcribeVoiceDetail(blob, signal);
+        // Text-only transcription APIs cannot provide acoustic emotion. Preserve their
+        // transcript and optionally obtain metadata from the existing voice service.
+        if (config && !detail.emotion && (!detail.event || /^speech$/i.test(detail.event)) && !detail.sounds.length) {
+            const acoustic = new AbortController();
+            let cancelWait: (() => void) | undefined;
+            const cancelled = new Promise<never>((_, reject) => { cancelWait = () => reject(new DOMException("已取消转写", "AbortError")); });
+            const cancel = () => { acoustic.abort(); cancelWait?.(); };
+            signal.addEventListener("abort", cancel, {once:true});
+            if (signal.aborted) cancel();
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                const extra = await Promise.race([
+                    cancelled,
+                    transcribeVoiceDetail(blob, acoustic.signal).catch(() => null),
+                    new Promise<null>(resolve => { timer = setTimeout(() => { acoustic.abort(); resolve(null); }, 12000); }),
+                ]);
+                if (extra) detail = {...extra, text:detail.text};
+            } finally { clearTimeout(timer); acoustic.abort(); signal.removeEventListener("abort", cancel); }
+        }
+        const raw = detail.text;
         if (signal.aborted) throw new DOMException("已取消转写", "AbortError");
         const cleaned = correctRecognition(raw).trim();
         const text = /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : "";
@@ -125,6 +144,20 @@ export async function transcribeBoundRecordingDetail(blob: Blob, signal: AbortSi
 
 /** 调 OpenAI 兼容 /audio/transcriptions 把录音转文字。 */
 export async function transcribeAudioBlob(blob: Blob, config: CloudSttConfig, signal?: AbortSignal, language?: "zh" | "en"): Promise<string> {
+    return (await transcribeAudioBlobDetail(blob, config, signal, language)).text;
+}
+
+export function parseCloudTranscription(data: {text?: unknown; emotion?: unknown; event?: unknown; sounds?: unknown; lang?: unknown}) {
+    const raw = typeof data.text === "string" ? data.text : "";
+    const tags = [...raw.matchAll(/<\|([^|]+)\|>/g)].map(match => match[1]);
+    const emotion = typeof data.emotion === "string" ? data.emotion : tags.find(tag => /^(HAPPY|SAD|ANGRY|FEARFUL|SURPRISED|NEUTRAL|EMO_UNKNOWN)$/i.test(tag)) || "";
+    const event = typeof data.event === "string" ? data.event : tags.find(tag => /^(Speech|Laughter|Cry|Crying|Sigh|Breath|Cough)$/i.test(tag)) || "";
+    const sounds = Array.isArray(data.sounds) ? data.sounds.filter((sound): sound is {name:string;prob:number} => !!sound && typeof sound.name === "string" && typeof sound.prob === "number") : [];
+    const lang = typeof data.lang === "string" ? data.lang : tags.find(tag => /^(zh|en|ja|ko|yue|nospeech)$/i.test(tag)) || "";
+    return {text:raw.replace(/<\|[^|]+\|>/g, "").trim(), emotion, event, sounds, lang};
+}
+
+export async function transcribeAudioBlobDetail(blob: Blob, config: CloudSttConfig, signal?: AbortSignal, language?: "zh" | "en") {
     const type = (blob.type || "").toLowerCase();
     const ext = type.includes("mp4") ? "mp4"
         : type.includes("ogg") ? "ogg"
@@ -154,10 +187,10 @@ export async function transcribeAudioBlob(blob: Blob, config: CloudSttConfig, si
         const contentType = (res.headers.get("content-type") || "").toLowerCase();
         if (contentType.includes("json")) {
             const data = await res.json() as { text?: unknown };
-            return typeof data.text === "string" ? data.text.trim() : "";
+            return parseCloudTranscription(data);
         }
         // response_format=text 风格的中转直接回纯文本
-        return (await res.text()).trim();
+        return parseCloudTranscription({text: await res.text()});
     } catch (e) {
         if (signal?.aborted) throw e;
         if (e instanceof DOMException && e.name === "AbortError") {

@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
     ensureShellOverlayListener,
+    finishShellCallScreenshot,
     hideShellCallOverlay,
     requestOverlayPermission,
     showShellCallOverlay,
@@ -42,7 +43,7 @@ type UseShellCallOverlayParams = {
     getDuration: () => number;
     /** 原生浮窗里的快捷回复：应与界面输入走同一条通路 */
     onReply: (text: string, hint?: string) => void;
-    onShot?: (valid: () => boolean) => Promise<void>;
+    onShot?: (valid: () => boolean, notify: (message: string) => void) => Promise<void>;
     onHangup: () => void;
     onRestore?: () => void;
     /** 原生计时校准（调用方应只前进不后退） */
@@ -224,8 +225,9 @@ export function useShellCallOverlay(params: UseShellCallOverlayParams) {
                         !Number.isFinite(stamp) || stamp <= lastShot || Math.abs(Date.now() - stamp) > 3000) return;
                     lastShot = stamp;
                     busy = true;
-                    void handlers.onShot(() => alive && handlersRef.current.active && handlersRef.current.characterId === handlers.characterId)
-                        .finally(() => { busy = false; });
+                    void handlers.onShot(() => alive && handlersRef.current.active && handlersRef.current.characterId === handlers.characterId, message => finishShellCallScreenshot(callIdRef.current, message))
+                        .catch(() => finishShellCallScreenshot(callIdRef.current, "截图处理失败，请重试"))
+                        .finally(() => { busy = false; finishShellCallScreenshot(callIdRef.current, ""); });
                     return;
                 }
                 case "reply": {
