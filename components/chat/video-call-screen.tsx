@@ -6,7 +6,7 @@ import { ChatSession, ChatMessage, loadChatMessages, pushChatMessage, updateChat
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { parseAIResponse } from "@/lib/rich-message-parser";
+import { CALL_MEMORY_NOTE, parseCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -443,7 +443,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
         const speechMessageIds: string[] = [];
         const previousState = getLatestCharacterStateValues(session.contactId);
 
-        const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseAIResponse(aiResponseText, previousState);
+        const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseCallResponse(aiResponseText, previousState);
 
         // 自定义状态栏渲染戳：不盖的话 custom 模式下 [状态栏] 原文按 markdown 渲染，看着像掉格式
         const statusRegionMode = statusPanel && isCustomStatusRegionActive(getStatusRegionConfig(session.id))
@@ -519,6 +519,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             const frame = captureCameraFrame();
             const aiResponseText = flattenCompletionResult(await generateChatCompletion(session, messagesRef.current, {
                 appTags: ["chat", "video"],
+                ephemeralSystemNote: CALL_MEMORY_NOTE,
                 signal: callTurnRef.current?.signal,
                 attachedImages: frame ? [frame] : undefined,
             }));

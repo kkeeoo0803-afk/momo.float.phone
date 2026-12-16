@@ -484,6 +484,8 @@ class CallOverlayService : Service() {
     private var caption = ""
     private var bubble: TextView? = null
     private var currentCallId = ""
+    private var collapsedToEdge = false
+
 
     // 时长基准：网页把「已通话秒数」传进来，这里记下基准点，之后按墙钟推算。
     // 不自己从 0 开始数——浮窗是切到后台才创建的，从头数会和网页计时对不上。
@@ -523,6 +525,7 @@ class CallOverlayService : Service() {
                 metaText = intent.getStringExtra(EXTRA_META).orEmpty()
                 val nextId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
                 if (currentCallId != nextId) {
+                    if (collapsedToEdge) setEdgeCollapsed(false)
                     removeReplyBar()
                     caption = ""
                     bubble?.text = "通话中…"
@@ -852,21 +855,48 @@ class CallOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         return WindowManager.LayoutParams(
-            widthPx, heightPx, type, flags,
+            overlayWidth(), overlayHeight(), type, flags,
             android.graphics.PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = posX
+            x = overlayX()
             y = posY
         }
+    }
+
+    private var collapsedOnLeft = false
+
+    private fun overlayWidth() = if (collapsedToEdge) dp(34) else widthPx
+    private fun overlayHeight() = if (collapsedToEdge) dp(74) else heightPx
+    private fun overlayX() = if (!collapsedToEdge) posX else if (collapsedOnLeft) 0 else resources.displayMetrics.widthPixels - dp(34)
+
+    private var card: FrameLayout? = null
+    private var edgeTab: TextView? = null
+
+    private fun setEdgeCollapsed(collapsed: Boolean) {
+        collapsedToEdge = collapsed
+        clampGeometry()
+        card?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        edgeTab?.apply {
+            text = if (collapsedOnLeft) "›" else "‹"
+            visibility = if (collapsed) View.VISIBLE else View.GONE
+        }
+        applyLayoutParams()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (rootView == null) return
+        clampGeometry()
+        applyLayoutParams()
     }
 
     private fun applyLayoutParams() {
         val view = rootView ?: return
         val params = (view.layoutParams as? WindowManager.LayoutParams) ?: return
-        params.width = widthPx
-        params.height = heightPx
-        params.x = posX
+        params.width = overlayWidth()
+        params.height = overlayHeight()
+        params.x = overlayX()
         params.y = posY
         runCatching { windowManager.updateViewLayout(view, params) }
     }
@@ -889,7 +919,20 @@ class CallOverlayService : Service() {
         main.post {
             if (rootView == null) {
                 val layout = FrameLayout(this)
-                buildContentView(layout)
+                card = FrameLayout(this).also {
+                    buildContentView(it)
+                    layout.addView(it, FrameLayout.LayoutParams(-1, -1))
+                }
+                edgeTab = TextView(this).apply {
+                    contentDescription = "展开通话悬浮窗"
+                    gravity = Gravity.CENTER
+                    textSize = 26f
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xE820242C.toInt()) }
+                    visibility = View.GONE
+                    setOnClickListener { setEdgeCollapsed(false) }
+                }
+                layout.addView(edgeTab, FrameLayout.LayoutParams(-1, -1))
                 // 只有真挂上窗口才算建好。
                 // 之前是先赋值 rootView 再 addView，异常还被静默吞掉：一旦 addView
                 // 失败，rootView 就非空而窗口并不存在，之后每次 show 都只是去改一个
@@ -904,6 +947,7 @@ class CallOverlayService : Service() {
                 rootLayout = layout
                 rootView = layout
             }
+            setEdgeCollapsed(collapsedToEdge)
             renderOverlay()
             refreshAvatarAsync()
             // 用最新意图而不是本次调用的入参：窗口是异步建的，这期间
@@ -1100,14 +1144,10 @@ class CallOverlayService : Service() {
         var originY = 0
         var moved = false
         var longPressFired = false
-
-        // 长按用延时任务判定，而不是抬手时看按住时长：
-        // 这样按住约半秒就立刻弹出输入条，不用等手指抬起。
         val longPressRunnable = Runnable {
             longPressFired = true
             openReplyBar()
         }
-
         layout.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1125,7 +1165,6 @@ class CallOverlayService : Service() {
                     val dy = event.rawY - downY
                     if (!moved && Math.abs(dx) + Math.abs(dy) > dp(5)) {
                         moved = true
-                        // 一旦移动就取消长按：拖动时不该弹出输入条
                         main.removeCallbacks(longPressRunnable)
                     }
                     if (moved) {
@@ -1138,11 +1177,20 @@ class CallOverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     main.removeCallbacks(longPressRunnable)
-                    if (moved) {
-                        saveGeometry()
-                    } else if (!longPressFired) {
-                        // 既没拖动也没长按 = 轻点：才回前台
-                        bringAppToFront()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        if (moved) {
+                            saveGeometry()
+                            val dx = event.rawX - downX
+                            val screenW = resources.displayMetrics.widthPixels
+                            val nearLeft = dx < -dp(5) && posX <= dp(EDGE_DP + 10)
+                            val nearRight = dx > dp(5) && posX + widthPx >= screenW - dp(EDGE_DP + 10)
+                            if (!longPressFired && (nearLeft || nearRight)) {
+                                collapsedOnLeft = nearLeft
+                                setEdgeCollapsed(true)
+                            }
+                        } else if (!longPressFired) {
+                            bringAppToFront()
+                        }
                     }
                     true
                 }

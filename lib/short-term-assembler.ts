@@ -167,6 +167,20 @@ function formatDiaryEntryForTimeline(entry: DiaryEntry, timeAware: boolean, time
     return `${formatPromptEventLabel("日记", entry.createdAt, timeAware, timestampOptions)} ${entry.characterName}写了一篇日记《${title}》${markerText}：${text}`;
 }
 
+// 兼容没有 origin 的早期视频、群通话挂断记录。普通台词提及挂断时仍保留。
+function isCallControl(msg: ChatMessage): boolean {
+    const text = msg.content?.trim() || "";
+    return (msg.origin === "call" && /^(?:群)?(?:语音|视频)通话已结束$/.test(text))
+        || /^\[群(?:语音|视频)通话已结束\](?:\(时长 [\d:]+\))?$/.test(text)
+        || /^\[我挂断了(?:语音|视频)通话\]$/.test(text)
+        || /^\[我向[^\]\n]*发起了(?:语音|视频)通话\]$/.test(text);
+}
+
+function callMemoryContent(msg: ChatMessage, content: string, owner: string): string {
+    const thought = msg.origin === "call" && msg.role === "assistant" && msg.innerMonologue?.trim();
+    return thought ? [content, `（${owner}的通话心理活动，未说出口：${thought}）`].filter(Boolean).join(" ") : content;
+}
+
 /**
  * Load a unified timeline of native app data for a character.
  * Aggregates chat messages and moments interactions into a single sorted list.
@@ -181,6 +195,8 @@ function* assembleNativeTimeline(
         userName?: string;
         appId?: import("./settings-types").ContentAppId;
         excludeOfflineSessionId?: string;
+        /** 只允许记忆总结读取，普通提示词和共享群聊时间线不带心理活动。 */
+        forMemorySummary?: boolean;
         /** 限定聊天账号；undefined 表示跨账号读取，null 表示只读主号。 */
         chatAccountId?: string | null;
         excludeChatSessionId?: string;
@@ -219,6 +235,7 @@ function* assembleNativeTimeline(
             if (isPromptHiddenChatMessage(msg)) continue;
             if (options?.afterTimestamp && msg.createdAt <= options.afterTimestamp) continue;
 
+            if (isCallControl(msg)) continue;
             let sender: string;
             if (msg.role === "user") sender = msg.senderName || sessionUserName;
             else if (msg.role === "tool") sender = "工具";
@@ -292,6 +309,10 @@ function* assembleNativeTimeline(
                 else if (msg.mediaType === "location") content = `[位置:${msg.mediaData?.label || ""}]`;
             }
 
+            // 同一通群聊的台词共享，心理活动仅写入说话角色自己的记忆。
+            if (options?.forMemorySummary && msg.senderCharacterId === characterId) {
+                content = callMemoryContent(msg, content, charName);
+            }
             if (!content.trim()) continue;
 
             entries.push({
@@ -304,7 +325,7 @@ function* assembleNativeTimeline(
                 groupSessionId: gs.id,
                 groupName: gs.groupName || "群聊",
                 timestamp: msg.createdAt,
-                content: `${msgLabel} ${sender}: ${content}`,
+                content: `${msgLabel} ${sender}${msg.origin === "call" ? "（通话记录）" : ""}: ${content}`,
             });
         }
     }
@@ -320,6 +341,8 @@ function* assembleNativeTimeline(
                 sourceApp: "diary", id: noteReactionMemoryId(msg.mediaData.personalNoteReactionId),
             })) continue;
             if (options?.afterTimestamp && msg.createdAt <= options.afterTimestamp) continue;
+            // 通话结束标记是界面控制消息，不应进入角色记忆。
+            if (isCallControl(msg)) continue;
 
             const msgLabel = formatPromptEventLabel("私聊", msg.createdAt, timeAware, timestampOptions);
 
@@ -364,6 +387,9 @@ function* assembleNativeTimeline(
             }
 
             const sender = msg.role === "user" ? (msg.senderName || sessionUserName) : msg.role === "tool" ? "工具" : `${charName}（对${sessionUserName}）`;
+            // 通话消息不出现在普通聊天室正文，但其对话与心理活动仍参与记忆总结。
+            // 内心文本只注入记忆素材，始终不参与通话字幕或 TTS。
+            const isCallMessage = msg.origin === "call";
             let content = stripStateAndInnerForPrompt(msg.content || "");
 
             // Action notifications: always override content to bracket format (stored content is natural language for UI)
@@ -425,6 +451,7 @@ function* assembleNativeTimeline(
                 }
             }
 
+            if (options?.forMemorySummary) content = callMemoryContent(msg, content, charName);
             if (!content.trim()) continue;
 
             entries.push({
@@ -436,7 +463,7 @@ function* assembleNativeTimeline(
                 userNickname: sessionUserName,
                 authorType: msg.role === "user" ? "user" : "character",
                 timestamp: msg.createdAt,
-                content: `${msgLabel} ${sender}: ${content}`,
+                content: `${msgLabel} ${sender}${isCallMessage ? "（通话记录）" : ""}: ${content}`,
             });
         }
     }

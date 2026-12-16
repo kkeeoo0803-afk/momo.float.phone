@@ -62,6 +62,8 @@ const DRAG_SLOP = 5;
 /** 长按判定：按住这么久且没位移 = 弹快捷回复条（与原生浮窗的 480ms 对齐） */
 const LONG_PRESS_MS = 480;
 const STORAGE_KEY = "call-mini-window-geometry-v1";
+const COLLAPSED_W = 34;
+const COLLAPSED_H = 74;
 
 type Geometry = { x: number; y: number; w: number; h: number };
 
@@ -129,6 +131,8 @@ function readStoredGeometry(): Geometry | null {
 export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ariaLabel, onRestore, onReply, pendingCount = 0 }: CallMiniWindowProps) {
     const [geo, setGeo] = useState<Geometry>(() => defaultGeometry());
     const [mounted, setMounted] = useState(false);
+    const [collapsed, setCollapsed] = useState(false);
+    const [collapsedEdge, setCollapsedEdge] = useState<"left" | "right">("right");
     // 长按弹出的快捷回复条。原生浮窗那边是另开一个独立窗口，网页里没有窗口
     // 概念，就把一条 fixed 输入条挂在小窗旁边，发完自动收起。
     const [showReply, setShowReply] = useState(false);
@@ -191,7 +195,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
 
     const handleDragDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         // 右下角缩放柄自己处理指针，不参与拖动
-        if ((event.target as HTMLElement).closest("[data-call-mini-resize]")) return;
+        if (!event.isPrimary || event.button !== 0 || (event.target as HTMLElement).closest("[data-call-mini-resize]")) return;
         // 回复条内部的指针（选中文字、点按钮）不参与拖动
         if ((event.target as HTMLElement).closest("[data-call-mini-reply]")) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -206,7 +210,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
         // 长按用延时任务判定，而不是抬手时看按住时长：
         // 按住约半秒就立刻弹出输入条，不用等手指抬起（与原生浮窗一致）。
         longPressFiredRef.current = false;
-        if (onReply) {
+        if (onReply && !collapsed) {
             longPressRef.current = window.setTimeout(() => {
                 longPressRef.current = null;
                 longPressFiredRef.current = true;
@@ -214,7 +218,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
                 setShowReply(true);
             }, LONG_PRESS_MS);
         }
-    }, [onReply]);
+    }, [onReply, collapsed]);
 
     const handleDragMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
@@ -226,9 +230,16 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
             // 一旦移动就取消长按：拖动时不该弹出输入条
             clearLongPress();
         }
-        if (!drag.moved) return;
-        setGeo(prev => clampGeometry({ ...prev, x: drag.originX + dx, y: drag.originY + dy }));
-    }, [clearLongPress]);
+        if (!drag.moved || collapsed) return;
+        const next = clampGeometry({ ...geoRef.current, x: drag.originX + dx, y: drag.originY + dy });
+        geoRef.current = next;
+        setGeo(next);
+    }, [clearLongPress, collapsed]);
+
+    const expandWindow = useCallback(() => {
+        setCollapsed(false);
+        setGeo(prev => clampGeometry(prev));
+    }, []);
 
     const handleDragUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         const drag = dragRef.current;
@@ -236,10 +247,27 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
         dragRef.current = null;
         clearLongPress();
         // 长按已经弹了输入条：这一下不算点击，别把通话界面又拉回来
-        if (longPressFiredRef.current) return;
+        if (longPressFiredRef.current || event.type === "pointercancel") return;
         // 没移动 = 点击：回全屏。拖动过就不触发，免得手一抖就跳回通话界面
-        if (!drag.moved) onRestore?.();
-    }, [clearLongPress, onRestore]);
+        if (!drag.moved) {
+            if (collapsed) {
+                expandWindow();
+            } else onRestore?.();
+        } else if (!collapsed && event.clientX - drag.startX < -DRAG_SLOP && geoRef.current.x <= EDGE + 10) {
+            setCollapsedEdge("left");
+            setCollapsed(true);
+        } else if (!collapsed && event.clientX - drag.startX > DRAG_SLOP && geoRef.current.x + geoRef.current.w >= viewport().w - EDGE - 10) {
+            setCollapsedEdge("right");
+            setCollapsed(true);
+        }
+    }, [clearLongPress, onRestore, collapsed, expandWindow]);
+
+    useEffect(() => {
+        if (collapsed) {
+            clearLongPress();
+            setShowReply(false);
+        }
+    }, [collapsed, clearLongPress]);
 
     const handleResizeDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         event.stopPropagation();
@@ -323,12 +351,13 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
             className="call-mini-window"
             style={{
                 position: "fixed",
-                left: geo.x,
+                transform: "none",
+                left: collapsed ? (collapsedEdge === "left" ? 0 : viewport().w - COLLAPSED_W) : geo.x,
                 top: geo.y,
                 right: "auto",
                 bottom: "auto",
-                width: geo.w,
-                height: geo.h,
+                width: collapsed ? COLLAPSED_W : geo.w,
+                height: collapsed ? COLLAPSED_H : geo.h,
                 margin: 0,
                 padding: 0,
                 border: "none",
@@ -347,26 +376,34 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
             onPointerCancel={handleDragUp}
             role="button"
             tabIndex={0}
-            aria-label={ariaLabel}
-            title="拖动可移动 · 右下角可缩放 · 点一下回到通话"
+            aria-label={collapsed ? "展开通话悬浮窗" : ariaLabel}
+            data-call-mini-collapsed={collapsed || undefined}
+            title={collapsed ? "点一下展开小窗" : "拖到左右边缘收起 · 右下角缩放 · 点击回到通话"}
             onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    onRestore?.();
+                    if (collapsed) expandWindow();
+                    else onRestore?.();
                 }
             }}
         >
-            <div className="mini-call-card">
-                <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
-                <strong>{title}</strong><small>{meta?.join(" · ")}</small>
-                <div className="mini-call-lines" aria-live="polite">
-                    {captionLines.length ? captionLines.map((line, index) => (
-                        <div className="mini-call-line" key={`${captionLines.length - index}-${line}`}>{line}</div>
-                    )) : <div className="mini-call-line">通话中…</div>}
+            {collapsed ? (
+                <div aria-hidden="true" style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "white", background: "rgba(24,28,36,.82)", fontSize: 26 }}>
+                    {collapsedEdge === "left" ? "›" : "‹"}
                 </div>
-            </div>
+            ) : (
+                <div className="mini-call-card">
+                    <span className="mini-call-face">{imageUrl ? <img src={imageUrl} alt="" /> : title.slice(0,1)}</span>
+                    <strong>{title}</strong><small>{meta?.join(" · ")}</small>
+                    <div className="mini-call-lines" aria-live="polite">
+                        {captionLines.length ? captionLines.map((line, index) => (
+                            <div className="mini-call-line" key={`${captionLines.length - index}-${line}`}>{line}</div>
+                        )) : <div className="mini-call-line">通话中…</div>}
+                    </div>
+                </div>
+            )}
             {/* 待发送角标：有排队消息时显示，点开小窗可按提示查看 */}
-            {pendingCount > 0 && (
+            {!collapsed && pendingCount > 0 && (
                 <span
                     style={{
                         position: "absolute", bottom: 5, left: 4, zIndex: 4,
@@ -380,7 +417,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
                 </span>
             )}
             {/* 右下角缩放柄：拖它改小窗大小 */}
-            <span
+            {!collapsed && <span
                 data-call-mini-resize=""
                 onPointerDown={handleResizeDown}
                 onPointerMove={handleResizeMove}
@@ -407,7 +444,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
                     <path d="M11 4L4 11" />
                     <path d="M11 8L8 11" />
                 </svg>
-            </span>
+            </span>}
         </div>
     );
 
@@ -420,7 +457,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, title, meta, ar
     // 键盘避让交给 --call-keyboard-offset（useCallKeyboardOffsetStyle 实测写入）：
     // Android 壳里键盘由原生容器内边距让位、WebView 本身变矮，iOS 走
     // visualViewport 实测，两条路在这个变量上统一。
-    const replyNode = showReply ? (
+    const replyNode = showReply && !collapsed ? (
         <div
             data-call-mini-reply=""
             style={{

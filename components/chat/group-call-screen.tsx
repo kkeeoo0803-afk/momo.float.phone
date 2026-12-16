@@ -13,7 +13,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { ChatSession, ChatMessage, loadChatSessions, loadChatContacts, loadChatMessages, pushChatMessage, updateChatMessage, getLatestCharacterStateValues, resolveChatUserAvatar } from "@/lib/chat-storage";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import { generateGroupChatCompletion } from "@/lib/group-chat-engine";
-import { parseAIResponse } from "@/lib/rich-message-parser";
+import { CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
 import { persistCallAudio } from "@/lib/call-audio-storage";
@@ -350,9 +350,9 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
             const published = new Map<number, string>();
             const deliver = async (r: {characterId: string; characterName: string; responseText: string}) => {
                 if (stateRef.current === "ENDED" || controller.signal.aborted || generationRef.current !== controller) return;
-            shouldEnd ||= closing.finish(r.responseText);
+                shouldEnd ||= closing.finish(splitCallResponse(r.responseText).text);
 
-                const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseAIResponse(
+                const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseCallResponse(
                     stripHangup(r.responseText),
                     getLatestCharacterStateValues(r.characterId),
                 );
@@ -383,6 +383,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 messagesRef.current = [...messagesRef.current, aiMsg];
                 window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
 
+                if (!displayText) return;
                 let paragraph = 0;
                 const showSubtitle = (text: string) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
@@ -447,10 +448,11 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 disableTools: true,
             signal:controller.signal,
             ...callApiOverride(p),
-            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),closing.note].filter(Boolean).join("\n"),
+            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),CALL_MEMORY_NOTE,closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
-                    prefetch(r.responseText, r.characterId);
+                    const speakableText = splitCallResponse(r.responseText).text;
+                    if (speakableText) prefetch(speakableText, r.characterId);
                     published.set(index, (published.get(index) || "") + r.responseText);
                     queue = queue.then(async () => { if (!failed) await deliver(r); prepared.delete(r.characterId + "\n" + r.responseText.trim()); }).catch(error => { failed = error; });
                 } : undefined,
@@ -462,7 +464,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 const prefix = published.get(index) || "";
                 if (prefix && !r.responseText.trimStart().startsWith(prefix.trimEnd())) throw new Error("已朗读内容与最终回答不一致，本轮已停止。");
                 const tail = prefix ? r.responseText.trimStart().slice(prefix.trimEnd().length).trim() : r.responseText;
-                shouldEnd ||= closing.finish(r.responseText);
+                shouldEnd ||= closing.finish(splitCallResponse(r.responseText).text);
                 for (const line of callReplyLines(tail)) await deliver({...r, responseText: line});
             }
 

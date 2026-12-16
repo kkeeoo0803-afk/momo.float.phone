@@ -159,7 +159,7 @@ export function callReplyLines(text: string): string[] {
     if (!source) return [];
     // Rich tags, paired translations and spatial instructions must remain whole;
     // parsing their payload as plain sentences can change their meaning or playback.
-    if (/(?:\[(?:语音条|图片|视频|转账|红包|状态栏|内心独白)|\[HANGUP\]|^\s*(?:EN|ZH)\s*[:：])/im.test(source)
+    if (/(?:[【\[]\s*(?:语音条|图片|视频|转账|红包|状态栏|内心)|\[HANGUP\]|^\s*(?:EN|ZH)\s*[:：])/im.test(source)
         || /^\s*(?:旁白|动作|action|narration)\s*[:：]/im.test(source)
         || /@[\p{L}\p{N}]+(?:→[\p{L}\p{N}]+)*/u.test(source)) return [source];
     // Split scanner already tracks balanced parentheses/quotes; don't reject ordinary

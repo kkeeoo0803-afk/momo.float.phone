@@ -11,7 +11,7 @@ import { ChatSession, ChatMessage, loadChatContacts, loadChatMessages, pushChatM
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { parseAIResponse } from "@/lib/rich-message-parser";
+import { CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult, ChatEngineError } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -432,7 +432,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         // Use shared parseAIResponse for full rich media support (stickers, quotes, etc.)
         const previousState = getLatestCharacterStateValues(session.contactId);
 
-        const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseAIResponse(aiResponseText, previousState);
+        const { parts, stateValues, freshStateValues, statusPanel, innerMonologue } = parseCallResponse(aiResponseText, previousState);
 
         // 自定义状态栏渲染戳：不盖的话 custom 模式下 [状态栏] 原文按 markdown 渲染，看着像掉格式
         const statusRegionMode = statusPanel && isCustomStatusRegionActive(getStatusRegionConfig(session.id))
@@ -676,6 +676,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 appTags: ["chat", "voice"],
                 ephemeralSystemNote: [
                     '当前正在语音通话。一行只说一句完整的口语，每句用句末标点结尾并换行。长回复逐句发送，不要挤成一段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
+                    CALL_MEMORY_NOTE,
                     callLanguageNote(turnLanguages.output),
                     closing.note,
                 ].filter(Boolean).join('\n'),
@@ -684,7 +685,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             }, {
                 onCallSentence: streamOnline && turnLanguages.output !== "en" ? text => {
                     if (stateRef.current === "ENDED" || turnSignal.aborted || failed) return;
-                    prefetch(text, session.contactId);
+                    const speakableText = splitCallResponse(text).text;
+                    if (speakableText) prefetch(speakableText, session.contactId);
                     queue = queue.then(async () => {
                         if (failed || turnSignal.aborted || stateRef.current === "ENDED") return;
                         await deliver(text);
@@ -705,7 +707,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             for (const line of callReplyLines(remainingText)) await deliver(line);
 
         if (turnSignal.aborted || turnAbortRef.current !== turnController) return;
-        if (closing.finish(aiResponseText)) { hangupRef.current(); return; }
+        if (closing.finish(splitCallResponse(aiResponseText).text)) { hangupRef.current(); return; }
         if (stateRef.current !== "ENDED") {
                 turnAbortRef.current = null;
                 emptyAutoTurnsRef.current = 0;

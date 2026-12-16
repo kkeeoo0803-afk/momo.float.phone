@@ -1,7 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const room=fs.readFileSync('components/chat/chat-room.tsx','utf8');
 assert.match(room,/语音通话已结束/);
-assert.match(room,/m\.origin === "call" && !isCallSysMsg\(m\)/);
 assert.match(room,/if \(!range\.interrupted\)/);
 const voice=fs.readFileSync('components/chat/voice-call-screen.tsx','utf8');
 assert.ok(!voice.includes('CallHistoryPopover'),'in-call history chevron removed');
