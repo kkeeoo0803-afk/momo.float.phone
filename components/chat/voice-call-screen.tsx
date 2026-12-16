@@ -1569,10 +1569,19 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     </div>
                 )}
 
-                <div className="voice-call-actions" role="group" aria-label="通话控制">
+                <div className="voice-call-actions-wrap">
+                    {callState === "USER_SPEAKING" && (
+                        <div className="voice-user-speaking-wave" role="status" aria-label="正在聆听你说话">
+                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].map((bar) => (
+                                <i key={bar} style={{ ["--wave-index" as string]: bar } as React.CSSProperties} />
+                            ))}
+                        </div>
+                        )}
+                    <div className="voice-call-actions" role="group" aria-label="通话控制">
                     <div className="voice-call-action"><button type="button" className={"voice-call-control" + (isMuted ? " is-active" : "")} aria-pressed={isMuted} aria-label={isMuted ? "取消静音" : "静音"} onClick={() => { captureRef.current?.abort(); setIsMuted(!isMuted); }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>{isMuted && <path d="m3 3 18 18"/>}</svg></button><span>{isMuted ? "已静音" : "静音"}</span></div>
                     <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="挂断" onClick={handleHangup}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-4.4 0-8.4 1.7-11.5 4.5a1.5 1.5 0 0 0 0 2.2l2.3 2.3a1.5 1.5 0 0 0 2.1 0l2.4-2.4a1.5 1.5 0 0 0 .4-1.1v-2a15.6 15.6 0 0 1 8.6 0v2c0 .4.2.8.4 1.1l2.4 2.4a1.5 1.5 0 0 0 2.1 0l2.3-2.3a1.5 1.5 0 0 0 0-2.2A17 17 0 0 0 12 7Z"/></svg></button><span>挂断</span></div>
                     <div className="voice-call-action"><button type="button" className={"voice-call-control" + (inputMode === "text" ? " is-active" : "")} aria-pressed={inputMode === "text"} aria-label={inputMode === "text" ? "切换语音输入" : "切换文字输入"} onClick={handleInputModeToggle}>{inputMode === "text" ? <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg> : <span className="voice-call-aa" aria-hidden="true">Aa</span>}</button><span>{inputMode === "text" ? "语音输入" : "文字输入"}</span></div>
+                    </div>
                 </div>
             </div>
 
