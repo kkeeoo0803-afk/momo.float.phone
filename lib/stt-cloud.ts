@@ -1,4 +1,5 @@
 import { correctRecognition } from '@/lib/stt-corrections';
+import { transcribeVoiceDetail } from './stt-remote';
 // lib/stt-cloud.ts — 云端语音识别（按住说话）
 //
 // 非 iOS 设备的通话不再依赖浏览器 Web Speech API（国内安卓基本不可用，且持续
@@ -83,15 +84,19 @@ export function resolveCloudSttConfig(characterId?: string, appId = "chat"): Clo
 
 export { isCallRecordingSupported, startCallRecording, type ActiveCallRecording } from "./hold-recording";
 
-/** A hold gesture authorizes only its bound recognition provider, never an unrelated saved key or a shared endpoint. */
+/** Use an explicitly bound provider, or the user's own VPS when no recognition binding is selected. */
 export async function transcribeBoundRecording(blob: Blob, signal: AbortSignal, characterId?: string, appId = "chat", language?: "zh" | "en"): Promise<string> {
     if (signal.aborted) throw new Error("已取消转写");
     const slot = resolveBinding(loadBindingConfig(), characterId, appId);
     const selected = slot.sttConfigId || slot.voiceConfigId;
     const config = selected ? toCloudSttConfig(loadVoiceConfigs().find(item => item.id === selected)) : null;
-    if (!config) throw new Error("已录音，请在绑定设置中选择可用的「语音转文字」方案");
+    if (slot.sttConfigId && !config) throw new Error("绑定的语音转文字方案不可用，请检查设置或解除绑定以使用自家 VPS");
     try {
-        const text = correctRecognition(await transcribeAudioBlob(blob, config, signal, language));
+        const raw = config
+            ? await transcribeAudioBlob(blob, config, signal, language)
+            : (await transcribeVoiceDetail(blob, signal)).text;
+        if (signal.aborted) throw new DOMException("已取消转写", "AbortError");
+        const text = correctRecognition(raw);
         if (!text.trim()) throw new Error("未识别到文字");
         return text.trim();
     } catch (e) {
@@ -100,7 +105,7 @@ export async function transcribeBoundRecording(blob: Blob, signal: AbortSignal, 
         const status = detail.match(/API 错误 (\d{3})/)?.[1];
         if (status) throw new Error(`录音成功，转写服务返回 HTTP ${status}`);
         if (detail.includes("超时") || detail === "未识别到文字") throw e;
-        throw new Error("录音成功，转写失败，请检查识别方案和网络");
+        throw new Error(config ? "录音成功，转写失败，请检查识别方案和网络" : "录音成功，自家 VPS 转写失败，请检查服务器和网络");
     }
 }
 

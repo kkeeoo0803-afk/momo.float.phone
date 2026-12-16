@@ -53,13 +53,17 @@ export type VoiceMessage = {
 };
 
 /** 把一段录音送上去转写，带回文字、情绪和声音事件。失败抛错。 */
-export async function transcribeVoiceDetail(blob: Blob): Promise<VoiceTranscription> {
+export async function transcribeVoiceDetail(blob: Blob, signal?: AbortSignal): Promise<VoiceTranscription> {
+    if (signal?.aborted) throw new DOMException("已取消转写", "AbortError");
     if (!blob || blob.size < MIN_BYTES) throw new Error("录音太短，没听清");
 
     const form = new FormData();
     form.append("audio", blob, `voice.${extFor(blob.type)}`);
 
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const cancel = () => ctrl?.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutFor(blob)) : null;
     try {
         const res = await fetch(`${ENDPOINT}?key=${ACCESS_KEY}`, {
@@ -102,10 +106,12 @@ export async function transcribeVoiceDetail(blob: Blob): Promise<VoiceTranscript
                 : [],
         };
     } catch (e) {
+        if (signal?.aborted) throw new DOMException("已取消转写", "AbortError");
         if (e instanceof DOMException && e.name === "AbortError") throw new Error("转写超时，网络不太好");
         throw e instanceof Error ? e : new Error("转写失败");
     } finally {
         if (timer) clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
     }
 }
 

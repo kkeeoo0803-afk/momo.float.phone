@@ -134,7 +134,7 @@ import {
 // ── Call system message detection ──────────────────────────
 // Call messages are stored with user/assistant role for correct prompt alternation,
 // but should render as centered system notifications in the UI.
-const CALL_SYS_RE = /(?:\[我(?:向.+)?(?:发起了|挂断了|拒绝了|取消了)(?:群?(?:语音|视频)通话)|语音通话已结束)/;
+const CALL_SYS_RE = /(?:\[我(?:向.+)?(?:发起了|挂断了|拒绝了|取消了)(?:群?(?:语音|视频)通话)|(?:群?(?:语音|视频))通话已结束)/;
 function stripForcedStoryPreview(text: string): string {
     return extractChatAutomation(text).text;
 }
@@ -3780,7 +3780,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
     // Helper: trigger one AI reply based on current chat history (for events like call connect/hangup, decline)
     const triggerReply = async () => {
         const latestMessages = loadChatMessages(session.id);
-        applyStoredMessageWindow(latestMessages.filter(message => message.origin !== "call"));
+        applyStoredMessageWindow(latestMessages.filter(message => message.origin !== "call" || isCallSysMsg(message)));
         await runManagedGeneration({ history: latestMessages });
     };
 
@@ -6688,8 +6688,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                     </button>
                 )}
                 {!offlineMode && projectedMessages.map((msg, idx) => {
-                    // 通话正文保留用于上下文，回放统一由桌面「通话回放」展示。
-                    if (voiceCallGroups.memberSet.has(idx) || msg.origin === "call") return null;
+                    // 通话正文由桌面「通话回放」展示，发起和结束等系统提示继续显示。
+                    if (!isCallSysMsg(msg) && (voiceCallGroups.memberSet.has(idx) || msg.origin === "call")) return null;
 
                     const renderMsg = msg;
                     const isSystemInstruction = isSystemInstructionMessage(renderMsg);
@@ -6700,8 +6700,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                     const stackedBubble = ACTION_NARRATION_SPLIT && !renderMsg.mediaType && renderMsg.role === "assistant" && hasActionNarration(bubbleDisplayContent);
                     let prevVisibleMsg: RenderChatMessage | null = null;
                     for (let prevIdx = idx - 1; prevIdx >= 0; prevIdx -= 1) {
-                        if (voiceCallGroups.memberSet.has(prevIdx)) continue;
                         const candidate = projectedMessages[prevIdx];
+                        if (!isCallSysMsg(candidate) && (voiceCallGroups.memberSet.has(prevIdx) || candidate.origin === "call")) continue;
                         const candidateDisplayContent = getMessageDisplayContent(candidate);
                         if (isHiddenChatFlowMessage(candidate, candidateDisplayContent)) continue;
                         prevVisibleMsg = candidate;
@@ -6729,8 +6729,8 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                     const isBlacklistEventExpanded = Boolean(blacklistEvent && expandedBlacklistEventIds.has(msg.id));
                     let nextVisibleMsg: RenderChatMessage | null = null;
                     for (let nextIdx = idx + 1; nextIdx < projectedMessages.length; nextIdx += 1) {
-                        if (voiceCallGroups.memberSet.has(nextIdx)) continue;
                         const candidate = projectedMessages[nextIdx];
+                        if (!isCallSysMsg(candidate) && (voiceCallGroups.memberSet.has(nextIdx) || candidate.origin === "call")) continue;
                         const candidateDisplayContent = getMessageDisplayContent(candidate);
                         if (isHiddenChatFlowMessage(candidate, candidateDisplayContent)) continue;
                         nextVisibleMsg = candidate;

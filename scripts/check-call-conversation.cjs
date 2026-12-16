@@ -17,7 +17,7 @@ assert.equal(fix('[噪音]'),'');
 roster.push({id:'b',name:'陈莲君'});
 assert.equal(fix('陈莲君'),'陈莲君');
 assert.equal(fix('连君'),'连君');
-for (const phrase of ['不许挂电话','别挂','不要挂了','你为什么挂电话','请不要挂断']) assert.equal(closingTurn(phrase,false,true).finish('晚安[HANGUP]'),false,phrase);
+for (const phrase of ['等会可能会挂断','可能会挂断','我待会挂电话','我考虑挂断电话','挂断的话会怎样','不许挂电话','别挂','不要挂了','你为什么挂电话','请不要挂断']) assert.equal(closingTurn(phrase,false,true).finish('晚安[HANGUP]'),false,phrase);
 for (const phrase of ['我先去拿个奶茶，拜拜','我去拿个东西，等我一下','我先去买杯咖啡，一会儿回来','你等我一下，我先下楼取外卖']) assert.equal(closingTurn(phrase,false,true).finish('好，慢慢去，我在这等你。[HANGUP]'),false,phrase);
 for (const phrase of ['挂电话','挂断吧','你先挂吧','结束通话','挂了吧']) assert.ok(closingTurn(phrase,false,false).finish('晚安'),phrase);
 assert.equal(closingTurn(undefined,true,false).finish('晚安[HANGUP]'),false,'auto-chat limit must not end call');

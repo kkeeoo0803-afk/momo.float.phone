@@ -52,6 +52,8 @@ export function correctTranscript(raw: string, roster: CallName[], active: strin
 
 export function callIntent(text = '') {
     const s = text.trim().replace(/[。!！~～，,\s.]+$/g, '');
+    // Uncertain plans and discussions about hanging up are not immediate commands.
+    if (/(?:可能|也许|或许|说不定|待会儿?|稍后|到时候|以后|准备|打算|考虑).{0,20}(?:挂|结束|断开)|(?:挂(?:断|掉)?(?:电话|通话)?).{0,8}(?:的话|怎么办|会怎样)/.test(s)) return 'stay';
     // Explicit end-call request anywhere in a sentence takes priority over casual farewells.
     if (/(?:不|别|未|没|禁止|不许|不能|还想|等等|等会|不要|如果|假如|为什么|怎么|谁|说过|刚才|再过|等下|一会).{0,12}(?:挂|结束|断开)|(?:don['’]?t|not|never).{0,12}hang up/i.test(s)) return 'stay';
     if (/(?:挂(?:断)?(?:电话|通话)?|挂掉(?:电话)?|结束(?:这次|本次)?通话)|\b(?:hang up|end the call)\b/i.test(s) && !/^(?:挂|挂[？?])$/.test(s)) return 'end';

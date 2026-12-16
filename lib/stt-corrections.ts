@@ -1,14 +1,34 @@
 import { kvGet, kvSet, registerKvMigration } from './kv-db';
 
-export type CorrectionRule = { find: string; replacement: string; regex: boolean; enabled: boolean };
+export type CorrectionRule = { find: string; replacement: string; regex: boolean; enabled: boolean; groupId?: string };
+export type CorrectionGroup = { id: string; name: string; enabled: boolean };
+export type CorrectionTable = { groups: CorrectionGroup[]; rules: CorrectionRule[] };
 const key = 'ai_phone_stt_corrections_v1';
+const defaultGroup = () => ({ id: 'default', name: '默认分组', enabled: true });
 registerKvMigration(key);
 
-export function readCorrections(): CorrectionRule[] {
+function validRule(r: unknown): r is CorrectionRule {
+    if (!r || typeof r !== 'object') return false;
+    const v = r as CorrectionRule;
+    return typeof v.find === 'string' && typeof v.replacement === 'string' && typeof v.regex === 'boolean' && typeof v.enabled === 'boolean';
+}
+
+export function readCorrectionTable(): CorrectionTable {
     try {
         const parsed = JSON.parse(kvGet(key) || '[]');
-        return Array.isArray(parsed) ? parsed.filter(r => r && typeof r.find === 'string' && typeof r.replacement === 'string' && typeof r.regex === 'boolean' && typeof r.enabled === 'boolean') : [];
-    } catch { return []; }
+        const groups: CorrectionGroup[] = Array.isArray(parsed?.groups)
+            ? parsed.groups.filter((g: CorrectionGroup) => g && typeof g.id === 'string' && typeof g.name === 'string' && typeof g.enabled === 'boolean') : [];
+        const unique = groups.filter((g, i) => groups.findIndex(item => item.id === g.id) === i);
+        if (!unique.some(g => g.id === 'default')) unique.unshift(defaultGroup());
+        const source = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rules) ? parsed.rules : [];
+        const rules = source.filter(validRule).map((rule: CorrectionRule) => ({ ...rule, groupId: unique.some(g => g.id === rule.groupId) ? rule.groupId : 'default' }));
+        return { groups: unique, rules };
+    } catch { return { groups: [defaultGroup()], rules: [] }; }
+}
+
+export function readCorrections(): CorrectionRule[] {
+    const table = readCorrectionTable();
+    return table.rules.filter(rule => table.groups.some(group => group.id === rule.groupId && group.enabled));
 }
 
 export function correctionError(rule: CorrectionRule) {
@@ -19,9 +39,15 @@ export function correctionError(rule: CorrectionRule) {
     return '';
 }
 
+export function saveCorrectionTable(table: CorrectionTable) {
+    if (table.rules.some(correctionError)) throw new Error('请先修正规则');
+    if (table.groups.some(group => !group.name.trim())) throw new Error('请填写分组名称');
+    kvSet(key, JSON.stringify(table));
+}
+
 export function saveCorrections(rules: CorrectionRule[]) {
-    if (rules.some(correctionError)) throw new Error('请先修正规则');
-    kvSet(key, JSON.stringify(rules));
+    const table = readCorrectionTable();
+    saveCorrectionTable({ ...table, rules: rules.map(rule => ({ ...rule, groupId: table.groups.some(group => group.id === rule.groupId) ? rule.groupId : 'default' })) });
 }
 
 /** Called once, where an ASR result becomes final. Never process the composed user draft. */

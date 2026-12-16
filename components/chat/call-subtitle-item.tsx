@@ -45,7 +45,7 @@ const REPLAY_BTN: CSSProperties = {
     display: "flex", alignItems: "center", justifyContent: "flex-end",
     alignSelf: "flex-end", marginTop: 5, marginLeft: "auto",
     width: 32, height: 26, border: "none", borderRadius: 0,
-    background: "transparent", color: "inherit", fontSize: 14,
+    background: "transparent", color: "inherit", fontSize: 10,
     cursor: "pointer", padding: 0,
 };
 
@@ -236,7 +236,7 @@ export function CallSubtitleItem({
                         onClick={(e) => { e.stopPropagation(); onReplay(); }}
                         aria-label={replaying ? "正在重听" : "重听这一句"}
                         title={replaying ? "正在重听" : "重听这一句"}
-                        style={{ ...REPLAY_BTN, opacity: replaying ? 0.55 : 1 }}
+                        style={{ ...REPLAY_BTN, opacity: replaying ? 0.6 : 0.35 }}
                     >
                         <span aria-hidden>▶</span>
                     </button>
