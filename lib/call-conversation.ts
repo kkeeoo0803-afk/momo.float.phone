@@ -68,10 +68,11 @@ export function closingTurn(text: string | undefined, exhausted: boolean, proact
     const allowed = proactive && intent === 'normal' && !exhausted;
     return {
         note: forced ? '对方明确要求结束通话。请自然道别，随后结束通话。' : allowed ? '不要仅因“拜拜”“再见”“晚安”等道别词结束通话。只有对方清楚要求挂断/结束这次通话时才附加 [HANGUP]；如果对方说要暂时离开（例如去拿奶茶、取东西、稍后回来），继续保持通话，可以说会等对方回来。你也可以根据氛围选择安静陪伴，不必每次都主动找话题。' : '继续保持通话，不要主动挂断，不要输出挂断标记。',
-        finish: (reply: string) => forced || (allowed && /\[HANGUP\]\s*$/i.test(reply) && !!stripHangup(reply)),
+        finish: (reply: string) => forced || (allowed && new RegExp(HANGUP_MARKER.source + '\\s*$', 'i').test(reply) && !!stripHangup(reply)),
     };
 }
-export const stripHangup = (s: string) => s.replace(/\[HANGUP\]/gi,'').trim();
+export const HANGUP_MARKER = /[\[【]\s*(?:HANGUP|挂断(?:语音|视频)?通话|挂断电话|结束(?:语音|视频)?通话)\s*[\]】]/gi;
+export const stripHangup = (s: string) => s.replace(HANGUP_MARKER, '').trim();
 export function emotionLimiter() {
     let last = -3;
     return (s: string, turn: number) => s.replace(/\((?:sighs|breath|inhale|exhale)\)/gi, tag => {

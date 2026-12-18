@@ -19,9 +19,14 @@ export function splitCallSpeech(text: string): string[] {
                     start = i + 1;
                 }
             }
+            if (quote && /[。！？!?；;\n]/.test(char) && text[i + 1] !== quote) {
+                const unit = text.slice(start, i + 1).trim();
+                if (unit) units.push(unit);
+                start = i + 1;
+            }
             continue;
         }
-        if (!stack.length && quotePairs[char]) { quote = quotePairs[char]; continue; }
+        if (!stack.length && quotePairs[char] && !(char === "'" && /[a-zA-Z]/.test(text[i - 1] || "") && /[a-zA-Z]/.test(text[i + 1] || ""))) { quote = quotePairs[char]; continue; }
         if (pairs[char]) stack.push(pairs[char]);
         else if (stack.at(-1) === char) stack.pop();
         if (stack.length) continue;

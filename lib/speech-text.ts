@@ -38,7 +38,7 @@ function stripBrackets(text: string, keepTags: boolean): string {
 
 /** Hide playback instructions while retaining visible character actions. */
 export function cleanCallControls(text: string, spatial = false) {
-    const plain = text.replace(/[(（【\[]\s*(?:贴近|靠近|凑近|退开|贴耳|退后)\s*[)）】\]]/g, '')
+    const plain = text.replace(/[\[【]\s*(?:HANGUP|挂断(?:语音|视频)?通话|挂断电话|结束(?:语音|视频)?通话)\s*[\]】]/gi, '').replace(/[(（【\[]\s*(?:贴近|靠近|凑近|退开|贴耳|退后)\s*[)）】\]]/g, '')
         .replace(/^\s*(?:贴近|靠近|凑近|退开|贴耳|退后)(?:[：:]|(?=\s*$))/gm, '');
     return spatial ? plain : plain.replace(/<#\s*\d*\.?\d+\s*#>/g, '');
 }
@@ -57,7 +57,7 @@ export function cleanCallDisplayText(text: string): string {
 
 /** Remove stage directions before synthesis. Display text remains unchanged. */
 export function stripActionsForSpeech(text: string, keepTags = false): string {
-    const cleaned = extractSpatialRoute(text).text.replace(/^\s*[「“"]([（(][\s\S]*[）)])\s*[」”"]\s*$/gm, "$1")
+    const cleaned = extractSpatialRoute(cleanCallControls(text)).text.replace(/^\s*[「“"]([（(][\s\S]*[）)])\s*[」”"]\s*$/gm, "$1")
         .replace(/[【\[]\s*(?:内心|心理活动)(?:独白)?[】\]][\s\S]*?(?:[【\[]\s*\/\s*(?:内心|心理活动)(?:独白)?[】\]]|$)/g, "")
         .replace(/\*{1,2}[^*\n]+\*{1,2}/g, "")
         .replace(/<(?:action|narration|stage_direction)\b[^>]*>[\s\S]*?<\/(?:action|narration|stage_direction)>/gi, "");

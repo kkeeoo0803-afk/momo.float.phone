@@ -261,8 +261,8 @@ export type MorphChain = {
 
 export type RouteStep = BinauralPlace | number | SpatialPoint;
 
-// Use Chromium's measured HRTF set. One PannerNode renders both ears,
-// avoiding the 48 simultaneous custom convolvers and synthetic IR mixing.
+// Use Chromium's measured HRTF set at fixed directions. Crossfade adjacent
+// directions without moving HRTF delay lines while speech is playing.
 function angleOf(place: BinauralPlace): number { return ANGLE[place]; }
 function toAngle(step: RouteStep): number { return typeof step === "number" ? step : typeof step === "object" ? step.angle : angleOf(step); }
 export function placeOfAngle(angle: number): BinauralPlace {
@@ -299,11 +299,30 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
     mono.channelCount = 1;
     mono.channelCountMode = "explicit";
     mono.channelInterpretation = "speakers";
-    const panner = ctx.createPanner();
-    panner.panningModel = "HRTF";
-    // Avoid global distance attenuation. Apply only the relative near-field cue below.
-    panner.rolloffFactor = 0;
-    panner.distanceModel = "inverse";
+    const directionalMix = ctx.createGain();
+    const directions: { panner: PannerNode; gain: GainNode; angle: number }[] = [];
+    const direction = (angle: number) => {
+        let slot = directions.find(item => item.angle === angle);
+        if (slot) return slot;
+        const panner = ctx.createPanner();
+        panner.panningModel = "HRTF";
+        panner.rolloffFactor = 0;
+        panner.distanceModel = "inverse";
+        const theta = angle * Math.PI / 180;
+        // Positions stay fixed for the lifetime of this render. Near-field
+        // distance is handled by the serial filters, not moving delay lines.
+        panner.positionX.value = -Math.sin(theta);
+        panner.positionY.value = 0;
+        panner.positionZ.value = -Math.cos(theta);
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        mono.connect(panner);
+        panner.connect(gain);
+        gain.connect(directionalMix);
+        slot = { panner, gain, angle };
+        directions.push(slot);
+        return slot;
+    };
     const output = ctx.createGain();
     output.gain.value = 0.72;
     const split = ctx.createChannelSplitter(2);
@@ -312,8 +331,7 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
     const warmth = [ctx.createBiquadFilter(), ctx.createBiquadFilter()];
     const presence = [ctx.createBiquadFilter(), ctx.createBiquadFilter()];
     const balance = [ctx.createGain(), ctx.createGain()];
-    mono.connect(panner);
-    panner.connect(split);
+    directionalMix.connect(split);
     ears.forEach((filter, i) => {
         filter.type = "lowpass";
         filter.Q.value = 0.707;
@@ -334,7 +352,7 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
     merge.connect(output);
     return {
         input: mono, output,
-        dispose() { for (const node of [mono, panner, split, ...ears, ...warmth, ...presence, ...balance, merge, output]) node.disconnect(); },
+        dispose() { for (const node of [mono, directionalMix, ...directions.flatMap(slot => [slot.panner, slot.gain]), split, ...ears, ...warmth, ...presence, ...balance, merge, output]) node.disconnect(); },
         schedule(route, near, when, dur) {
             const radius = near === "near" ? EAR_RADIUS : near === "approach" ? NEAR_RADIUS : near === "far" ? 2 : 0.8;
             const points = route.length ? route.map(step => typeof step === "object" ? step : { angle: toAngle(step), distance: radius }) : [{ angle: 0, distance: radius }];
@@ -342,7 +360,6 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
             // Listener looks toward -Z. Positive route angles are to the left.
             const position = (angle: number, radius: number, time: number, initial: boolean) => {
                 const theta = angle * Math.PI / 180;
-                const values = [-Math.sin(theta) * radius, 0, -Math.cos(theta) * radius];
                 // Near-ear head shadow changes the opposite ear's spectrum.
                 const side = Math.sin(theta);
                 const focus = earFocus(side, radius);
@@ -361,16 +378,38 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
                     const cutoff = distantCutoff * Math.pow(0.12, opposite * proximity);
                     automate(filter.frequency, cutoff);
                 });
-                [panner.positionX, panner.positionY, panner.positionZ].forEach((param, i) => automate(param, values[i]));
+                const azimuth = ((angle % 360) + 360) % 360;
+                const low = Math.floor(azimuth / 15) * 15;
+                const high = (low + 15) % 360;
+                const fraction = (azimuth - low) / 15;
+                direction(low);
+                if (fraction > 1e-8) direction(high);
+                for (const slot of directions) {
+                    const weight = slot.angle === low ? 1 - fraction : slot.angle === high ? fraction : 0;
+                    automate(slot.gain.gain, weight);
+                }
             };
-            [panner.positionX, panner.positionY, panner.positionZ].forEach(param => param.cancelScheduledValues(now));
+            directions.forEach(slot => slot.gain.gain.cancelScheduledValues(now));
             ears.forEach(filter => filter.frequency.cancelScheduledValues(now));
             [...balance, ...warmth, ...presence].forEach(node => node.gain.cancelScheduledValues(now));
-            // Initialize before the source starts. A future-only event leaves the
-            // panner at its default (listener origin) for the first render blocks.
+            const timeline = spatialTimeline(points, dur);
+            // Create all needed fixed HRTFs before scheduling their gain ramps.
+            // Otherwise a newly created direction would ramp in from time zero.
+            for (let leg = 1; leg < timeline.length; leg++) {
+                const from = timeline[leg - 1], to = timeline[leg];
+                const delta = ((to.point.angle - from.point.angle) % 360 + 540) % 360 - 180;
+                const steps = Math.max(1, Math.ceil((to.time - from.time) / 0.025));
+                for (let i = 0; i <= steps; i++) {
+                    const f = i / steps, smooth = f * f * (3 - 2 * f);
+                    const angle = ((from.point.angle + delta * smooth) % 360 + 360) % 360;
+                    const low = Math.floor(angle / 15) * 15;
+                    direction(low);
+                    direction((low + 15) % 360);
+                }
+            }
+            // Initialize all direction gains before the source starts.
             position(points[0].angle, points[0].distance, ctx.currentTime, true);
             position(points[0].angle, points[0].distance, now, true);
-            const timeline = spatialTimeline(points, dur);
             for (let leg = 1; leg < timeline.length; leg++) {
                 const from = timeline[leg - 1], to = timeline[leg];
                 const delta = ((to.point.angle - from.point.angle) % 360 + 540) % 360 - 180;

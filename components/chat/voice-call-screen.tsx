@@ -6,6 +6,7 @@ import { cleanCallControls } from '@/lib/speech-text';
 import { routeSection, revealCallLines } from "@/lib/call-speech";
 
 import { callReplyLines } from "@/lib/call-speech";
+import { splitActionNarrationText } from "@/lib/action-narration";
 import { cleanCallDisplayText, stripActionsForSpeech } from "@/lib/speech-text";
 import { closingTurn, stripHangup, emotionLimiter } from "@/lib/call-conversation";
 import { loadCallPreferences, saveCallPreferences, prepareCallTranscript, callApiOverride, type CallPreferences } from "@/lib/call-preferences";
@@ -149,6 +150,14 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
     const hasConnectedRef = useRef(false);
     const [callDuration, setCallDuration] = useState(0);
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
+    const [showThoughts, setShowThoughts] = useState(false);
+    useEffect(() => {
+        if (!showThoughts) return;
+        const close = (event: KeyboardEvent) => { if (event.key === "Escape") setShowThoughts(false); };
+        window.addEventListener("keydown", close);
+        return () => window.removeEventListener("keydown", close);
+    }, [showThoughts]);
+    const [thoughts, setThoughts] = useState<{ id: string; text: string }[]>([]);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeakerOn, setIsSpeakerOn] = useState(() => {
@@ -502,7 +511,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
         );
 
         if (innerMonologue) {
-            setSubtitles(prev => [...prev, { id: `thought-${Date.now()}-${Math.random()}`, role: "assistant", text: `[内心] ${innerMonologue}` }]);
+            setThoughts(prev => [...prev, { id: `thought-${Date.now()}-${Math.random()}`, text: innerMonologue }]);
         }
 
         // Save messages to storage
@@ -651,6 +660,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
             const hasNarration = displayText !== stripActionsForSpeech(displayText);
+            const narrationLines = hasNarration ? splitActionNarrationText(displayText).filter(part => part.type === "action").map(part => `（${part.text}）`) : [];
             const translations = displayText.split('\n').filter(line => splitBilingualText(line));
             let paragraph = 0;
             let currentSubtitleId = subtitleId;
@@ -678,10 +688,15 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                     const playback = playCallSpeech(speechText, voiceConfig,
                         (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: turnSignal,
-                            onStart: text => { currentSubtitleId = paragraph === 0 ? subtitleId : `${subtitleId}-${paragraph}`; if (!hasNarration || paragraph === 0) showSubtitle(hasNarration ? displayText : translations[paragraph] || (text === speechText ? displayText : text)); },
+                            onStart: text => {
+                                if (hasNarration && paragraph === 0) {
+                                    for (const action of narrationLines) showSubtitle(action);
+                                }
+                                showSubtitle(translations.shift() || text);
+                            },
                         onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             prepared: text => prepared.get(session.contactId + "\n" + text.trim()),
-                            streamAudio: streamOnline && !iosDevice && !isBinauralEnabled(),
+                            streamAudio: false,
                             enabled: () => stateRef.current !== "ENDED",
                         });
                     audioAbortRef.current = playback.abort;
@@ -1414,6 +1429,13 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                 </button>
             )}
 
+            {showThoughts && <div className="call-thought-backdrop" onClick={() => setShowThoughts(false)}>
+                <section className="call-thought-page" role="dialog" aria-modal="true" aria-label="角色心声" onClick={event => event.stopPropagation()}>
+                    <header><h2>{displayName}的心声</h2><button type="button" aria-label="关闭心声" autoFocus onClick={() => setShowThoughts(false)}>关闭</button></header>
+                    <p className="call-thought-caption">没有说出口的话，仅在这里查看</p>
+                    <div className="call-thought-list">{thoughts.length ? thoughts.map(thought => <article key={thought.id}>{thought.text}</article>) : <p>这次通话暂时还没有心声。</p>}</div>
+                </section>
+            </div>}
             {showSettings && <CallSettingsPanel value={preferences} onChange={updatePreferences} auto={autoChatConfig} onAuto={value=>{ const next=saveCallAutoChatConfig(value); autoChatConfigRef.current=next; setAutoChatConfig(next); if (autoChatDeadlineRef.current) autoChatDeadlineRef.current = callDeadline(next, lastSchedule.current.delay, lastSchedule.current.at); }} close={()=>setShowSettings(false)}/>}
             <button className="call-settings-open" onClick={()=>setShowSettings(true)} aria-label="通话设置">⚙</button>
 
@@ -1422,7 +1444,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                 {/* Center: Avatar + connecting ring */}
                 <div className="voice-profile flex justify-center items-center">
                     <div className="relative flex items-center justify-center">
-                        <div
+                        <button
+                            type="button"
+                            aria-label="查看角色心声"
+                            onClick={() => setShowThoughts(true)}
                             className="voicecall-avatar"
                             {...(callState === "AI_SPEAKING" ? { "data-speaking": "" } : {})}
                         >
@@ -1437,7 +1462,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                                     {character.name?.[0] || "?"}
                                 </span>
                             )}
-                        </div>
+                        </button>
                         {callState === "CONNECTING" && (
                             <>
                                 <div
@@ -1494,7 +1519,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                 )}
                 {subtitles.map((sub, index) => {
                         if (sub.role === "user" || !preferences.subtitles) return null;
-                        if (sub.text.startsWith("[内心] ")) return <div key={sub.id} className="call-thought-frame" role="note"><small>内心活动 · 未说出口</small><div>{sub.text.slice(5)}</div></div>;
+                        if (sub.text.startsWith("[内心] ")) return null;
                         const isAssistant = sub.role === "assistant";
                         // 「重新生成」只给最后一条角色字幕：它要删掉这句及之后的记录重说，
                         // 对中间句开放会把用户后面说的话一起级联删掉。
