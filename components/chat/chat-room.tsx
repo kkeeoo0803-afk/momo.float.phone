@@ -6723,6 +6723,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                     const isVisualMedia = isChatVisualMedia(renderMsg);
                     const hiddenEmpty = isHiddenChatFlowMessage(renderMsg, bubbleDisplayContent);
                     const hasFoldedPanel = !!(renderMsg.statusPanel || renderMsg.innerMonologue);
+                    const hasVisibleThoughtFrame = !!renderMsg.innerMonologue;
                     // 内心卡片只展示本轮实际输出的状态值；旧数据没有 freshStateValues 时回退到合并快照
                     const cardStateValues = msg.freshStateValues ?? msg.stateValues;
                     const isSilentThought = !visibleContent && !renderMsg.mediaType && hasFoldedPanel && msg.role !== "user";
@@ -7093,7 +7094,7 @@ export function ChatRoom({ session, onBack, onDeleted, onUserMessageSent, contac
                                 </div>
                             )}
                             {/* Inner monologue card (sticky note / journal style) */}
-                            {hasFoldedPanel && expandedMonologueId === msg.id && renderMsg.innerMonologue && (
+                            {hasFoldedPanel && hasVisibleThoughtFrame && renderMsg.innerMonologue && (
                                 <div className="chat-thought-card">
                                     {/* Decorative washi tape */}
                                     <div className="chat-thought-tape-left" />

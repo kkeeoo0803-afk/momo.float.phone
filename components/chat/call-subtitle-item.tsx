@@ -20,6 +20,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { stripActionsForSpeech } from "@/lib/speech-text";
+
 import { ACTION_NARRATION_SPLIT, BilingualTextBlock, splitActionNarration } from "./message-bubble";
 
 /** 长按判定时长，与 call-mini-window / 原生浮窗对齐 */
@@ -229,7 +231,7 @@ export function CallSubtitleItem({
                         defaultExpanded={defaultExpanded}
                     />
                 )}
-                {onReplay && (
+                {onReplay && stripActionsForSpeech(text).trim() && (
                     <button
                         type="button"
                         data-call-subtitle-action=""

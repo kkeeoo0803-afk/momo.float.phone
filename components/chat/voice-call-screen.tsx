@@ -77,6 +77,7 @@ type VoiceCallScreenProps = {
     character: Character;
     onEnd: () => void;
     onConnect?: () => void;
+    answered?: boolean;
     initiator?: "user" | "character";
     /** 通话是否处于缩小的悬浮窗状态：通话继续（识别/播放/计时不停），界面缩为小窗 */
     minimized?: boolean;
@@ -123,11 +124,13 @@ function stripBilingualForSpeech(text: string): string {
 
 // ── Component ───────────────────────────────────────
 
-export function VoiceCallScreen({ session, character, onEnd, onConnect, initiator = "user", minimized = false, onMinimize, onRestore }: VoiceCallScreenProps) {
+export function VoiceCallScreen({ session, character, onEnd, onConnect, answered = false, initiator = "user", minimized = false, onMinimize, onRestore }: VoiceCallScreenProps) {
     const iosDevice = useRef(isIOSDevice()).current;
     const autoMic = useRef(!iosDevice && typeof AudioContext !== "undefined" && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia).current;
     const androidTextInputOnly = useRef(isAndroidBrowser() && !autoMic).current;
     const captureRef = useRef<AbortController | null>(null);
+    const transcribingRef = useRef(false);
+    const lastUserActivityRef = useRef(0);
     const [micStatus, setMicStatus] = useState("");
     const [micError, setMicError] = useState("");
     const [foreground, setForeground] = useState(() => typeof document === "undefined" || !document.hidden);
@@ -266,7 +269,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     useEffect(() => {
         if (!minimized) return;
         // 播放和计时不打断。麦克风交给下方 readyForVoice 控制。
-        setInterimText("");
+        // Preserve the current transcript while changing presentation.
     }, [minimized]);
 
     // 来电等待接听：循环振动（开关在聊天主页，iOS 网页不支持自动无效果）
@@ -433,10 +436,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         // User-initiated: auto-connect after 3s fake dial
         // Character-initiated: wait for user to accept
         let connectTimer: NodeJS.Timeout | undefined;
-        if (initiator !== "character") {
+        if (initiator !== "character" || answered) {
             connectTimer = setTimeout(() => {
-                if (stateRef.current !== "ENDED") setCallState("IDLE");
-            }, 3000);
+                if (stateRef.current !== "ENDED") { stateRef.current = "IDLE"; setCallState("IDLE"); }
+            }, answered ? 0 : 3000);
         }
 
         return () => {
@@ -497,6 +500,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const chatParts = parts.filter(p =>
             !p.mediaType || !["voice_call", "video_call", "poke", "accept_red_packet", "decline_red_packet", "accept_transfer", "decline_transfer", "accept_payment_request", "decline_payment_request"].includes(p.mediaType)
         );
+
+        if (innerMonologue) {
+            setSubtitles(prev => [...prev, { id: `thought-${Date.now()}-${Math.random()}`, role: "assistant", text: `[内心] ${innerMonologue}` }]);
+        }
 
         // Save messages to storage
         if (chatParts.length === 0 && (statusPanel || innerMonologue)) {
@@ -643,6 +650,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
             // 带上 messageIds 与实际朗读文本：前者让长按菜单能改到真实记录，
             // 后者让「重听」可以重新合成（不必从渲染后的富文本里再猜一遍）。
             const subtitleId = `ai-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+            const hasNarration = displayText !== stripActionsForSpeech(displayText);
             const translations = displayText.split('\n').filter(line => splitBilingualText(line));
             let paragraph = 0;
             let currentSubtitleId = subtitleId;
@@ -670,7 +678,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     const playback = playCallSpeech(speechText, voiceConfig,
                         (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: turnSignal,
-                            onStart: text => { currentSubtitleId = paragraph === 0 ? subtitleId : `${subtitleId}-${paragraph}`; showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)); },
+                            onStart: text => { currentSubtitleId = paragraph === 0 ? subtitleId : `${subtitleId}-${paragraph}`; if (!hasNarration || paragraph === 0) showSubtitle(hasNarration ? displayText : translations[paragraph] || (text === speechText ? displayText : text)); },
                         onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             prepared: text => prepared.get(session.contactId + "\n" + text.trim()),
                             streamAudio: streamOnline && !iosDevice && !isBinauralEnabled(),
@@ -818,7 +826,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         }
         // 刚开启（或刚进通话）：从当下起算一个随机间隔
         const tick = () => {
-            if (stateRef.current !== "IDLE") return;
+            if (stateRef.current !== "IDLE" || transcribingRef.current || interimTextRef.current.trim() || Date.now() - lastUserActivityRef.current < 1800) return;
             const limit = autoChatConfigRef.current.maxTurns;
             if (limit > 0 && autoTurnsRef.current >= limit) return;
             const deadline = autoChatDeadlineRef.current;
@@ -839,7 +847,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     // ── Auto-listen: 进入 IDLE 自动开始监听 ────────
 
     const startListening = useCallback(() => {
-        if (autoMic || stateRef.current !== "IDLE" || document.hidden || !canListenRef.current) return;
+        if (autoMic || stateRef.current !== "IDLE" || (document.hidden && !isShellEnvironment()) || !canListenRef.current) return;
         if (androidTextInputOnly) {
             setInputMode("text");
             return;
@@ -851,6 +859,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const stt = createSTTSession({
             onInterim: (text) => {
                 if (sttRef.current !== stt || stateRef.current === "ENDED") return;
+                lastUserActivityRef.current = Date.now();
+                if (text.trim()) stateRef.current = "USER_SPEAKING";
                 setInterimText(text);
                                 if (text.trim() && !interimTextRef.current) autoChatDeadlineRef.current = 0;
                 interimTextRef.current = text;
@@ -924,7 +934,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         }
     }, [androidTextInputOnly, autoMic, runConversationTurn, session.contactId, showSttCompatibilityWarning]);
 
-    const readyForVoice = foreground && !minimized && !isMuted && inputMode === "voice" && !replayingId;
+    const readyForVoice = (foreground || isShellEnvironment()) && !isMuted && inputMode === "voice" && !replayingId;
     const canListenRef = useRef(readyForVoice);
     canListenRef.current = readyForVoice;
     const listenTurn = callState === "IDLE" || callState === "USER_SPEAKING";
@@ -934,7 +944,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     runTurnRef.current = runConversationTurn;
     useEffect(() => {
         const hide = () => {
-            captureRef.current?.abort();
+            // A submitted recording must finish transcription across visibility changes.
             const stt = sttRef.current;
             sttRef.current = null;
             stt?.abort();
@@ -955,7 +965,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const stt = sttRef.current;
         sttRef.current = null;
         stt?.abort();
-        if (stateRef.current === "USER_SPEAKING") {
+        if (stateRef.current === "USER_SPEAKING" && !transcribingRef.current) {
             stateRef.current = "IDLE";
             setCallState("IDLE");
             setInterimText("");
@@ -964,7 +974,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     useEffect(() => {
         if (autoMic || androidTextInputOnly || !readyForVoice || callState !== "IDLE") return;
         const timer = setTimeout(() => {
-            if (!minimizedRef.current && !sttRef.current) startListening();
+            if (!sttRef.current) startListening();
         }, 350);
         return () => clearTimeout(timer);
     }, [autoMic, androidTextInputOnly, readyForVoice, callState, startListening]);
@@ -974,7 +984,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         const controller = new AbortController();
         captureRef.current = controller;
         const { signal } = controller;
-        const current = () => !signal.aborted && !document.hidden && captureRef.current === controller
+        const current = () => !signal.aborted && captureRef.current === controller
             && (stateRef.current === "IDLE" || stateRef.current === "USER_SPEAKING");
         function reset() {
             stateRef.current = "IDLE";
@@ -990,13 +1000,18 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                     }, () => {
                         if (!current()) return;
                         language = languagesRef.current.input;
+                        lastUserActivityRef.current = Date.now();
+                        autoChatDeadlineRef.current = 0;
                         stateRef.current = "USER_SPEAKING";
                         setCallState("USER_SPEAKING");
                         setMicStatus("正在收音 · 停顿后自动发送");
                     }, prefsRef.current.pauseMs);
                     if (!current()) return;
                     setMicStatus("正在识别…");
-                    const result = await transcribeBoundRecordingDetail(blob, signal, session.contactId, "chat", language);
+                    transcribingRef.current = true;
+                    let result;
+                    try { result = await transcribeBoundRecordingDetail(blob, signal, session.contactId, "chat", language); }
+                    finally { transcribingRef.current = false; }
                     if (!current()) return;
                     if (!result.text.trim() && !result.voiceHint) { reset(); continue; }
                     setMicStatus("");
@@ -1014,8 +1029,10 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
         }, 220);
         return () => {
             clearTimeout(timer);
-            controller.abort();
-            if (captureRef.current === controller) captureRef.current = null;
+            if (!transcribingRef.current) {
+                controller.abort();
+                if (captureRef.current === controller) captureRef.current = null;
+            }
         };
     }, [autoMic, readyForVoice, listenTurn, session.contactId, micError]);
 
@@ -1133,7 +1150,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
     /** 重听一句。优先放缓存，没有就现场合成；合成结果缓存起来，避免重复烧 TTS 额度。 */
     const handleReplaySubtitle = useCallback(async (sub: SubtitleEntry) => {
         const { text: spokenText, route: replayRoute, near: replayNear, points: replayPoints } = takeRouteTag((sub.speechText || sub.text).trim());
-        const text = spokenText;
+        const text = stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(spokenText)));
         if (!text) return;
         // 先掐掉正在播的那句，否则两句叠在一起听不清
         if (audioAbortRef.current) { audioAbortRef.current(); audioAbortRef.current = null; }
@@ -1477,6 +1494,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                 )}
                 {subtitles.map((sub, index) => {
                         if (sub.role === "user" || !preferences.subtitles) return null;
+                        if (sub.text.startsWith("[内心] ")) return <div key={sub.id} className="call-thought-frame" role="note"><small>内心活动 · 未说出口</small><div>{sub.text.slice(5)}</div></div>;
                         const isAssistant = sub.role === "assistant";
                         // 「重新生成」只给最后一条角色字幕：它要删掉这句及之后的记录重说，
                         // 对中间句开放会把用户后面说的话一起级联删掉。
@@ -1588,11 +1606,16 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, initiato
                             ))}
                         </div>
                         )}
-                    <div className="voice-call-actions" role="group" aria-label="通话控制">
+                    {callState === "CONNECTING" && initiator === "character" ? (
+                        <div className="voice-call-actions" role="group" aria-label="来电操作">
+                            <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="拒接" onClick={handleHangup}><span style={{fontSize: 30}}>☎</span></button><span>拒接</span></div>
+                            <div className="voice-call-action"><button type="button" className="voice-call-control" style={{background: "#07c160", color: "white"}} aria-label="接听" onClick={() => { if (stateRef.current !== "CONNECTING") return; stateRef.current = "IDLE"; setCallState("IDLE"); onConnect?.(); }}><span style={{fontSize: 30}}>☎</span></button><span>接听</span></div>
+                        </div>
+                    ) : <div className="voice-call-actions" role="group" aria-label="通话控制">
                     <div className="voice-call-action"><button type="button" className={"voice-call-control" + (isMuted ? " is-active" : "")} aria-pressed={isMuted} aria-label={isMuted ? "取消静音" : "静音"} onClick={() => { captureRef.current?.abort(); setIsMuted(!isMuted); }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>{isMuted && <path d="m3 3 18 18"/>}</svg></button><span>{isMuted ? "已静音" : "静音"}</span></div>
                     <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="挂断" onClick={handleHangup}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-4.4 0-8.4 1.7-11.5 4.5a1.5 1.5 0 0 0 0 2.2l2.3 2.3a1.5 1.5 0 0 0 2.1 0l2.4-2.4a1.5 1.5 0 0 0 .4-1.1v-2a15.6 15.6 0 0 1 8.6 0v2c0 .4.2.8.4 1.1l2.4 2.4a1.5 1.5 0 0 0 2.1 0l2.3-2.3a1.5 1.5 0 0 0 0-2.2A17 17 0 0 0 12 7Z"/></svg></button><span>挂断</span></div>
                     <div className="voice-call-action"><button type="button" className={"voice-call-control" + (inputMode === "text" ? " is-active" : "")} aria-pressed={inputMode === "text"} aria-label={inputMode === "text" ? "切换语音输入" : "切换文字输入"} onClick={handleInputModeToggle}>{inputMode === "text" ? <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg> : <span className="voice-call-aa" aria-hidden="true">Aa</span>}</button><span>{inputMode === "text" ? "语音输入" : "文字输入"}</span></div>
-                    </div>
+                    </div>}
                 </div>
             </div>
 

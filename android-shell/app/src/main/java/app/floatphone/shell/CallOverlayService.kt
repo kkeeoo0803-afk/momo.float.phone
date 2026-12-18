@@ -217,7 +217,7 @@ class CallOverlayService : Service() {
         private const val MIN_H_DP = 64
         private const val MAX_W_DP = 320
         private const val MAX_H_DP = 460
-        private const val DEFAULT_W_DP = 192
+        private const val DEFAULT_W_DP = 176
         private const val DEFAULT_H_DP = 64
         private const val EDGE_DP = 14
 
@@ -850,8 +850,8 @@ class CallOverlayService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val savedW = prefs.getInt("compact_v4_w", 0)
-        val savedH = prefs.getInt("compact_v4_h", 0)
+        val savedW = prefs.getInt("compact_v5_w", 0)
+        val savedH = prefs.getInt("compact_v5_h", 0)
         val savedX = prefs.getInt("x", -1)
         val savedY = prefs.getInt("y", -1)
         widthPx = if (savedW > 0) savedW else dp(DEFAULT_W_DP)
@@ -864,7 +864,7 @@ class CallOverlayService : Service() {
     private fun saveGeometry() {
         runCatching {
             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt("compact_v4_w", widthPx).putInt("compact_v4_h", heightPx)
+                .putInt("compact_v5_w", widthPx).putInt("compact_v5_h", heightPx)
                 .putInt("x", posX).putInt("y", posY)
                 .apply()
         }

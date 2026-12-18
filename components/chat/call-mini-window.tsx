@@ -53,18 +53,18 @@ type CallMiniWindowProps = {
 };
 
 const MIN_W = 144;
-const MIN_H = 64;
+const MIN_H = 52;
 const MAX_W = 320;
 const MAX_H = 460;
-const DEFAULT_W = 224;
-const DEFAULT_H = 76;
+const DEFAULT_W = 176;
+const DEFAULT_H = 60;
 /** 距屏幕边缘留白 */
 const EDGE = 14;
 /** 拖动判定阈值：位移超过它才算拖动，否则算点击 */
 const DRAG_SLOP = 5;
 /** 长按判定：按住这么久且没位移 = 弹快捷回复条（与原生浮窗的 480ms 对齐） */
 const LONG_PRESS_MS = 480;
-const STORAGE_KEY = "call-mini-window-geometry-balanced-v3";
+const STORAGE_KEY = "call-mini-window-geometry-compact-v4";
 const COLLAPSED_W = 34;
 const COLLAPSED_H = 74;
 
@@ -346,6 +346,13 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
     });
 
     useEffect(() => { if (!showReply) hold.cancel(); }, [showReply, hold.cancel]);
+    const [peek, setPeek] = useState(false);
+    useEffect(() => {
+        if (!collapsed || !(activeCaption || caption)) return;
+        setPeek(true);
+        const timer = window.setTimeout(() => setPeek(false), 5000);
+        return () => window.clearTimeout(timer);
+    }, [collapsed, captionId, activeCaption, caption]);
     if (!mounted) return null;
 
     const captionLines = activeCaption?.trim()
@@ -368,7 +375,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
                 padding: 0,
                 border: "none",
                 borderRadius: 16,
-                overflow: "hidden",
+                overflow: collapsed ? "visible" : "hidden",
                 boxSizing: "border-box",
                 zIndex: 9000,
                 touchAction: "none",
@@ -393,6 +400,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
                 }
             }}
         >
+            {collapsed && peek && <div role="status" style={{position: "absolute", top: 0, [collapsedEdge === "left" ? "left" : "right"]: COLLAPSED_W + 6, width: 96, padding: "6px 8px", borderRadius: 12, background: "rgba(24,28,36,.9)", color: "white", fontSize: 11, lineHeight: 1.4, maxHeight: 64, overflow: "hidden", pointerEvents: "none"}}>{activeCaption || caption}</div>}
             {collapsed ? (
                 <div aria-hidden="true" style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "white", background: "rgba(24,28,36,.82)", fontSize: 26 }}>
                     {collapsedEdge === "left" ? "›" : "‹"}

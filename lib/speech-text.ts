@@ -1,7 +1,7 @@
 import { extractSpatialRoute } from "./spatial-route";
 
 // Stage directions can appear inline and can contain nested brackets.
-const ACTION = /exhal(?:e|es|ing)|inhal(?:e|es|ing)|breath(?:ing)?|chuckl(?:e|es|ing)|laugh(?:s|ing)?|sigh(?:s|ing)?|whisper(?:s|ing)?|gasp(?:s|ing)?|喘息|轻笑|叹气|低声|耳语|动作|旁白|抬手|伸手|抬起|低头|抬头|侧头|偏头|歪头|转头|摇头|点头|闭眼|眨眼|垂眸|抬眸|目光|眼神|嘴角|唇角|嗓音|语气|声音.{0,8}(?:低|轻|哑|柔)|靠近|凑近|贴近|俯身|起身|转身|走到|绕到|退后|抱住|搂住|揽住|握住|牵起|摸了|摸摸|揉了|揉揉|亲了|吻了|吻上|呼吸|笑了|笑着|笑出|笑意|温柔地|轻轻地|缓缓地/i;
+const ACTION = /exhal(?:e|es|ing)|inhal(?:e|es|ing)|breath(?:ing)?|chuckl(?:e|es|ing)|laugh(?:s|ing)?|sigh(?:s|ing)?|whisper(?:s|ing)?|gasp(?:s|ing)?|喘息|轻笑|叹气|低声|耳语|动作|旁白|小钢珠|压紧|抵了|抬手|伸手|抬起|低头|抬头|侧头|偏头|歪头|转头|摇头|点头|闭眼|眨眼|垂眸|抬眸|目光|眼神|嘴角|唇角|嗓音|语气|声音.{0,8}(?:低|轻|哑|柔)|靠近|凑近|贴近|俯身|起身|转身|走到|绕到|退后|抱住|搂住|揽住|握住|牵起|摸了|摸摸|揉了|揉揉|亲了|吻了|吻上|呼吸|笑了|笑着|笑出|笑意|温柔地|轻轻地|缓缓地/i;
 
 // Only exact MiniMax interjections are preserved, never arbitrary stage directions.
 const interjections = new Set('laughs chuckle coughs clear-throat groans breath pant inhale exhale gasps sniffs sighs snorts burps lip-smacking humming hissing emm sneezes'.split(' '));
@@ -57,7 +57,8 @@ export function cleanCallDisplayText(text: string): string {
 
 /** Remove stage directions before synthesis. Display text remains unchanged. */
 export function stripActionsForSpeech(text: string, keepTags = false): string {
-    const cleaned = extractSpatialRoute(text).text
+    const cleaned = extractSpatialRoute(text).text.replace(/^\s*[「“"]([（(][\s\S]*[）)])\s*[」”"]\s*$/gm, "$1")
+        .replace(/[【\[]\s*(?:内心|心理活动)(?:独白)?[】\]][\s\S]*?(?:[【\[]\s*\/\s*(?:内心|心理活动)(?:独白)?[】\]]|$)/g, "")
         .replace(/\*{1,2}[^*\n]+\*{1,2}/g, "")
         .replace(/<(?:action|narration|stage_direction)\b[^>]*>[\s\S]*?<\/(?:action|narration|stage_direction)>/gi, "");
     return stripBrackets(cleaned, keepTags)

@@ -352,8 +352,8 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
                 };
                 const levels = nearFieldBalance(side, radius);
                 ears.forEach((filter, ear) => {
-                    automate(warmth[ear].gain, 4 * focus[ear]);
-                    automate(presence[ear].gain, -2.5 * focus[ear]);
+                    automate(warmth[ear].gain, 1.5 * focus[ear]);
+                    automate(presence[ear].gain, -1.5 * focus[ear]);
                     automate(balance[ear].gain, levels[ear]);
                     const opposite = Math.max(0, ear === 0 ? -side : side);
                     const proximity = Math.max(0, Math.min(1, (0.8 - radius) / (0.8 - NEAR_RADIUS)));

@@ -520,7 +520,46 @@ export function playAudioBlob(
                     ]);
                 }
                 if (ctx.state !== "running") throw new Error("audio_context_not_running");
-                const audioBuffer = await decodeAudio(ctx, await blob.arrayBuffer());
+                let audioBuffer = await decodeAudio(ctx, await blob.arrayBuffer());
+                // Render spatial DSP ahead of playback to avoid realtime HRTF underruns on phones.
+                if (opts?.binaural && audioBuffer.duration <= 120) {
+                    try {
+                        const offline = new OfflineAudioContext(2, audioBuffer.length, audioBuffer.sampleRate);
+                        let expired = false;
+                        let timer: ReturnType<typeof setTimeout> | undefined;
+                        const setup = createMorphChain(offline as unknown as AudioContext).then(chain => {
+                            if (expired || settled) { chain?.dispose(); return null; }
+                            return chain;
+                        });
+                        const spatial = await Promise.race([setup, new Promise<null>(resolve => { timer = setTimeout(() => { expired = true; resolve(null); }, 5000); })]).finally(() => clearTimeout(timer));
+                        if (spatial) {
+                            const input = offline.createBufferSource();
+                            input.buffer = audioBuffer;
+                            input.connect(spatial.input);
+                            spatial.output.connect(offline.destination);
+                            const route: RouteStep[] = opts.spatialRoute?.length ? opts.spatialRoute : opts.routeAngles?.length ? opts.routeAngles : planCallRoute(opts.route || []);
+                            spatial.schedule(route, opts.near ?? null, 0, audioBuffer.duration);
+                            input.start();
+                            let renderTimer: ReturnType<typeof setTimeout> | undefined;
+                            try { audioBuffer = await Promise.race([offline.startRendering(), new Promise<never>((_, reject) => { renderTimer = setTimeout(() => reject(new Error("spatial_render_timeout")), 10000); })]); } finally { clearTimeout(renderTimer); spatial.dispose(); }
+                        }
+                    } catch (error) { console.warn("[Audio] spatial render failed, using original voice", error); }
+                }
+                // Only attenuate hot samples. Never normalize quiet recordings upward.
+                let peak = 0;
+                for (let c = 0; c < audioBuffer.numberOfChannels; c++) {
+                    const samples = audioBuffer.getChannelData(c);
+                    for (let i = 0; i < samples.length; i++) {
+                        if (!Number.isFinite(samples[i])) samples[i] = 0;
+                        peak = Math.max(peak, Math.abs(samples[i]));
+                    }
+                }
+                if (peak > 0.89) {
+                    for (let c = 0; c < audioBuffer.numberOfChannels; c++) {
+                        const samples = audioBuffer.getChannelData(c);
+                        for (let i = 0; i < samples.length; i++) samples[i] *= 0.89 / peak;
+                    }
+                }
                 if (settled) return;
                 source = ctx.createBufferSource();
                 source.buffer = audioBuffer;
@@ -531,7 +570,7 @@ export function playAudioBlob(
                 // from creating clicks. The interior samples and user volume stay unchanged.
                 let startAt = ctx.currentTime + 0.03;
                 const edge = ctx.createGain();
-                const fade = Math.min(0.005, audioBuffer.duration / 4);
+                const fade = Math.min(0.012, audioBuffer.duration / 4);
                 edge.gain.setValueAtTime(0, startAt);
                 edge.gain.linearRampToValueAtTime(1, startAt + fade);
                 edge.gain.setValueAtTime(1, startAt + audioBuffer.duration - fade);
@@ -539,41 +578,6 @@ export function playAudioBlob(
                 source.connect(edge);
                 extra.push(edge);
                 let tail: AudioNode = edge;
-                // 通话与试听共用浏览器内置 HRTF，按路线更新三维声源位置。
-                if (opts?.binaural) {
-                    // routeAngles：试听面板直接给角度（0–360），不经过四个名字；
-                    // 有它就不用 planCallRoute，否则“钉住/自己挪”那套会把它盖掉。
-                    const plan: RouteStep[] = opts.spatialRoute?.length ? opts.spatialRoute : opts.routeAngles && opts.routeAngles.length
-                        ? opts.routeAngles
-                        : planCallRoute(opts.route || []);
-                    let tail2: AudioNode | null = null;
-                    try {
-                        let expired = false;
-                        let timer: ReturnType<typeof setTimeout> | undefined;
-                        const setup = createMorphChain(ctx).then(value => {
-                            if (expired || settled) { value?.dispose(); return null; }
-                            return value;
-                        });
-                        let morph: Awaited<ReturnType<typeof createMorphChain>>;
-                        try {
-                            morph = await Promise.race([setup, new Promise<null>(resolve => {
-                                timer = setTimeout(() => { expired = true; resolve(null); }, 5000);
-                            })]);
-                        } finally { clearTimeout(timer); }
-                        if (morph && !settled) {
-                            edge.connect(morph.input);
-                            extra.push(morph.input, morph.output);
-                            morph.schedule(plan, opts.near ?? null, startAt, audioBuffer.duration);
-                            morphCleanup = morph.dispose;
-                            tail2 = morph.output;
-                        } else if (morph) {
-                            morph.dispose();
-                        }
-                    } catch { }
-                    if (settled) return;
-                    // If HRTF is unavailable, retain clean unprocessed playback.
-                    if (tail2) tail = tail2;
-                }
                 startAt = ctx.currentTime + 0.03;
                 edge.gain.cancelScheduledValues(0);
                 edge.gain.setValueAtTime(0, startAt);

@@ -79,6 +79,7 @@ export function CallLayer() {
     if (!character) return null;
 
     const sharedProps = {
+        answered: call.answered,
         key: call.callId,
         session,
         character,

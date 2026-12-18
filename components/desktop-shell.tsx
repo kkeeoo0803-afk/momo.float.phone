@@ -1983,6 +1983,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
           kind: "voice",
           initiator: "character",
           initiatorName: charName,
+          answered: true,
         });
         return;
       }
