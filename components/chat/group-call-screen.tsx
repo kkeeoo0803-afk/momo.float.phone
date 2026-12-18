@@ -410,6 +410,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                         const playback = playCallSpeech(speechText, voiceConfig,
                             (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                                 signal: controller.signal,
+                                naturalPauses: true,
                         onStart: text => showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)),
                         prepared: text => prepared.get(r.characterId + "\n" + text.trim()),
                         streamAudio: p.streaming && !iosDevice && !isBinauralEnabled(),

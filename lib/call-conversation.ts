@@ -74,10 +74,7 @@ export function closingTurn(text: string | undefined, exhausted: boolean, proact
 export const HANGUP_MARKER = /[\[【]\s*(?:HANGUP|挂断(?:语音|视频)?通话|挂断电话|结束(?:语音|视频)?通话)\s*[\]】]/gi;
 export const stripHangup = (s: string) => s.replace(HANGUP_MARKER, '').trim();
 export function emotionLimiter() {
-    let last = -3;
-    return (s: string, turn: number) => s.replace(/\((?:sighs|breath|inhale|exhale)\)/gi, tag => {
-        if (turn - last < 3) return '';
-        last = turn;
-        return tag;
-    });
+    // Keep the model's supported interjections across turns. Only collapse exact
+    // adjacent duplicates, which otherwise produce repeated synthetic breaths.
+    return (s: string, _turn: number) => s.replace(/(\((?:sighs|breath|inhale|exhale)\))(?:\s*\1)+/gi, '$1');
 }

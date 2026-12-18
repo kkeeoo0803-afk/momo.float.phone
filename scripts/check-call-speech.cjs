@@ -8,7 +8,7 @@ const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../lib/cal
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const exportsForTest = {};
-vm.runInNewContext(code, { exports: exportsForTest, DOMException });
+vm.runInNewContext(code, { exports: exportsForTest, DOMException, setTimeout, clearTimeout });
 const { splitCallSpeech, callReplyLines, playCallSpeechUnits } = exportsForTest;
 function loadSpeechText() {
     const output = {};
@@ -19,6 +19,25 @@ const array = values => Array.from(values);
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+    assert.deepEqual(array(splitCallSpeech('「\n」')), []);
+    assert.deepEqual(array(splitCallSpeech('「\n你好。\n」')), ['你好。']);
+    assert.equal(exportsForTest.callSentencePause('让我想想……', 0), 1800);
+    assert.equal(exportsForTest.callSentencePause('好。', 5), 2200);
+    {
+        const controller = new AbortController();
+        const played = [], prepared = [];
+        const task = playCallSpeechUnits({ units: ['a', 'b'], signal: controller.signal,
+            synthesize: async text => { prepared.push(text); return text; },
+            play: clip => { played.push(clip); return { promise: Promise.resolve(), abort() {} }; },
+            pauseAfter: () => 10000,
+        });
+        await tick();
+        assert.deepEqual(prepared, ['a', 'b'], 'prefetch continues during pause');
+        assert.deepEqual(played, ['a']);
+        controller.abort();
+        await assert.rejects(task, { name: 'AbortError' });
+        assert.deepEqual(played, ['a'], 'abort during pause must not start the next clip');
+    }
     const story = "夜色渐深，小路旁的树影轻轻晃动，".repeat(30) + "他们终于回到了家。";
     const storyParts = array(splitCallSpeech(story));
     assert.ok(storyParts.length > 3);

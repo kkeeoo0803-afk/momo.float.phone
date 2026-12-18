@@ -29,7 +29,7 @@ const node = () => ({ connect() {}, disconnect() {} });
         };
         const chain = await rt.createMorphChain(ctx);
         chain.schedule(route, null, 0, 8);
-        assert.ok(panners.length > 0 && panners.length <= 24);
+        assert.ok(panners.length > 0 && panners.length <= 72);
         for (const panner of panners) {
             assert.equal(panner.panningModel, 'HRTF');
             for (const param of [panner.positionX, panner.positionY, panner.positionZ]) assert.equal(param.events.length, 0, 'HRTF directions must stay fixed during playback');

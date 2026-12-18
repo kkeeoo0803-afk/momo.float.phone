@@ -13,7 +13,11 @@ export function splitActionNarrationText(content: string, streaming = false): Ch
     };
     const lines = content.split(/\r?\n/);
     for (const [index, line] of lines.entries()) {
-        const clean = line.trim().replace(/^[「“"]([\s\S]*)[」”"]$/, "$1").trim();
+        const trimmed = line.trim();
+        // Broken dialogue wrappers occasionally leave an isolated quote on its own line.
+        if (/^[「」“”"'『』]+$/.test(trimmed)) continue;
+        // Accept the closing quote seen after a parenthesized action, even if its opener is missing.
+        const clean = trimmed.replace(/^[「“"]([\s\S]*)[」”"]$/, "$1").replace(/[」”"]+$/, "").trim();
         const pair = clean.match(/^(?:（([\s\S]+)）|\(([\s\S]+)\)|\*([^*\n]+)\*)$/);
         const pending = streaming && index === lines.length - 1 && /^[（(]/.test(clean)
             && !/[)）|｜]/.test(clean);
@@ -21,7 +25,7 @@ export function splitActionNarrationText(content: string, streaming = false): Ch
             flush();
             const text = pair ? (pair[1] ?? pair[2] ?? pair[3]).trim() : clean.slice(1).trim();
             if (text) segments.push({ type: "action", text });
-        } else speech.push(line);
+        } else if (clean) speech.push(line);
     }
     flush();
     return segments;

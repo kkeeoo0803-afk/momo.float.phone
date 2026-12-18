@@ -688,6 +688,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                     const playback = playCallSpeech(speechText, voiceConfig,
                         (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: turnSignal,
+                            naturalPauses: true,
                             onStart: text => {
                                 if (hasNarration && paragraph === 0) {
                                     for (const action of narrationLines) showSubtitle(action);
@@ -1433,7 +1434,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                 <section className="call-thought-page" role="dialog" aria-modal="true" aria-label="角色心声" onClick={event => event.stopPropagation()}>
                     <header><h2>{displayName}的心声</h2><button type="button" aria-label="关闭心声" autoFocus onClick={() => setShowThoughts(false)}>关闭</button></header>
                     <p className="call-thought-caption">没有说出口的话，仅在这里查看</p>
-                    <div className="call-thought-list">{thoughts.length ? thoughts.map(thought => <article key={thought.id}>{thought.text}</article>) : <p>这次通话暂时还没有心声。</p>}</div>
+                    <div className="call-thought-list">{thoughts.length ? [...thoughts].reverse().map(thought => <article key={thought.id}>{thought.text}</article>) : <p>这次通话暂时还没有心声。</p>}</div>
                 </section>
             </div>}
             {showSettings && <CallSettingsPanel value={preferences} onChange={updatePreferences} auto={autoChatConfig} onAuto={value=>{ const next=saveCallAutoChatConfig(value); autoChatConfigRef.current=next; setAutoChatConfig(next); if (autoChatDeadlineRef.current) autoChatDeadlineRef.current = callDeadline(next, lastSchedule.current.delay, lastSchedule.current.at); }} close={()=>setShowSettings(false)}/>}

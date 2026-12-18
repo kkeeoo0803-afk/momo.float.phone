@@ -26,7 +26,8 @@ function stripBrackets(text: string, keepTags: boolean): string {
         const lineStart = text.lastIndexOf("\n", i - 1) + 1;
         const nextNewline = text.indexOf("\n", end);
         const lineEnd = nextNewline < 0 ? text.length : nextNewline;
-        const standalone = !text.slice(lineStart, i).trim() && !text.slice(end, lineEnd).trim();
+        const quoteOnly = (value: string) => !value.replace(/[「」『』“”"'‘’\s]/g, "");
+        const standalone = quoteOnly(text.slice(lineStart, i)) && quoteOnly(text.slice(end, lineEnd));
         const tag = inner.trim().toLowerCase();
         if (interjections.has(tag)) {
             if (keepTags && (close === ')' || close === '）')) output += `(${tag})`;
@@ -50,6 +51,7 @@ export function cleanCallDisplayText(text: string): string {
         .replace(/<#\s*\d+(?:\.\d+)?\s*#>/g, "")
         .replace(/[（(\[【]\s*(?:breath(?:ing)?|exhal(?:e|es|ing)|inhal(?:e|es|ing)|chuckl(?:e|es|ing)|laugh(?:s|ing)?|sigh(?:s|ing)?|whisper(?:s|ing)?|gasp(?:s|ing)?)\s*[)）\]】]/gi, "")
         .replace(/^(?:贴近|凑近|靠近|退开|退后|旁白|动作)\s*$/gm, "")
+        .replace(/^[ \t]*[「」『』“”"'‘’]+[ \t]*$/gm, "")
         .replace(/[ \t]{2,}/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
@@ -62,6 +64,7 @@ export function stripActionsForSpeech(text: string, keepTags = false): string {
         .replace(/\*{1,2}[^*\n]+\*{1,2}/g, "")
         .replace(/<(?:action|narration|stage_direction)\b[^>]*>[\s\S]*?<\/(?:action|narration|stage_direction)>/gi, "");
     return stripBrackets(cleaned, keepTags)
+        .replace(/^[ \t]*[「」『』“”"'‘’]+[ \t]*$/gm, "")
         .replace(/^[ \t]*(?:动作|旁白|action|narration)[：:][^\n]*/gim, "")
         .replace(/\n{3,}/g, "\n\n")
         .trim();

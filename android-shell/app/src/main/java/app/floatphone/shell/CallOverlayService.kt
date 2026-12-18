@@ -290,6 +290,7 @@ class CallOverlayService : Service() {
                 if (service.sentenceId == sentenceId && service.caption == text) return@post
                 service.sentenceId = sentenceId
                 service.caption = text
+                service.showCaptionPeek()
                 service.bubble?.apply {
                     animate().cancel()
                     this.text = text.ifBlank { "通话中…" }
@@ -618,6 +619,7 @@ class CallOverlayService : Service() {
         heartbeat?.interrupt()
         heartbeat = null
         removeReplyBar()
+        main.removeCallbacks(hideCaptionPeek)
         rootView?.let { view -> runCatching { windowManager.removeView(view) } }
         rootView = null
         stopForeground(true)
@@ -890,15 +892,38 @@ class CallOverlayService : Service() {
 
     private var collapsedOnLeft = false
 
-    private fun overlayWidth() = if (collapsedToEdge) dp(34) else widthPx
+    private fun overlayWidth() = if (collapsedToEdge) dp(if (captionPeeking) 156 else 34) else widthPx
     private fun overlayHeight() = if (collapsedToEdge) dp(74) else heightPx
-    private fun overlayX() = if (!collapsedToEdge) posX else if (collapsedOnLeft) 0 else resources.displayMetrics.widthPixels - dp(34)
+    private fun overlayX() = if (!collapsedToEdge) posX else if (collapsedOnLeft) 0 else resources.displayMetrics.widthPixels - overlayWidth()
 
     private var card: FrameLayout? = null
     private var edgeTab: TextView? = null
+    private var captionPeek: TextView? = null
+    private var captionPeeking = false
+    private val hideCaptionPeek = Runnable {
+        captionPeeking = false
+        captionPeek?.visibility = View.GONE
+        edgeTab?.visibility = if (collapsedToEdge) View.VISIBLE else View.GONE
+        applyLayoutParams()
+    }
+
+    private fun showCaptionPeek() {
+        main.removeCallbacks(hideCaptionPeek)
+        captionPeeking = collapsedToEdge && caption.isNotBlank()
+        captionPeek?.apply {
+            text = caption
+            visibility = if (captionPeeking) View.VISIBLE else View.GONE
+        }
+        edgeTab?.visibility = if (collapsedToEdge && !captionPeeking) View.VISIBLE else View.GONE
+        applyLayoutParams()
+        if (captionPeeking) main.postDelayed(hideCaptionPeek, 5000)
+    }
 
     private fun setEdgeCollapsed(collapsed: Boolean) {
         collapsedToEdge = collapsed
+        captionPeeking = false
+        main.removeCallbacks(hideCaptionPeek)
+        captionPeek?.visibility = View.GONE
         clampGeometry()
         card?.visibility = if (collapsed) View.GONE else View.VISIBLE
         edgeTab?.apply {
@@ -957,6 +982,19 @@ class CallOverlayService : Service() {
                     setOnClickListener { setEdgeCollapsed(false) }
                 }
                 layout.addView(edgeTab, FrameLayout.LayoutParams(-1, -1))
+                captionPeek = TextView(this).apply {
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    maxLines = 3
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xE820242C.toInt()) }
+                    visibility = View.GONE
+                    contentDescription = "通话字幕，点击展开通话悬浮窗"
+                    setOnClickListener { setEdgeCollapsed(false) }
+                }
+                layout.addView(captionPeek, FrameLayout.LayoutParams(-1, -1))
                 // 只有真挂上窗口才算建好。
                 // 之前是先赋值 rootView 再 addView，异常还被静默吞掉：一旦 addView
                 // 失败，rootView 就非空而窗口并不存在，之后每次 show 都只是去改一个

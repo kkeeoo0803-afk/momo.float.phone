@@ -402,7 +402,7 @@ export function CallMiniWindow({ characterId, imageUrl, caption, activeCaption, 
         >
             {collapsed && peek && <div role="status" style={{position: "absolute", top: 0, [collapsedEdge === "left" ? "left" : "right"]: COLLAPSED_W + 6, width: 96, padding: "6px 8px", borderRadius: 12, background: "rgba(24,28,36,.9)", color: "white", fontSize: 11, lineHeight: 1.4, maxHeight: 64, overflow: "hidden", pointerEvents: "none"}}>{activeCaption || caption}</div>}
             {collapsed ? (
-                <div aria-hidden="true" style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "white", background: "rgba(24,28,36,.82)", fontSize: 26 }}>
+                <div aria-hidden="true" style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "white", background: peek ? "transparent" : "rgba(24,28,36,.82)", borderRadius: 999, opacity: peek ? 0 : 1, fontSize: 26 }}>
                     {collapsedEdge === "left" ? "›" : "‹"}
                 </div>
             ) : (

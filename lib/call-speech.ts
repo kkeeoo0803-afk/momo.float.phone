@@ -1,5 +1,6 @@
 /** Sentence-level TTS prefetch. Contains no network or browser side effects. */
 export function splitCallSpeech(text: string): string[] {
+    text = text.replace(/^[ \t]*[「」『』“”"'‘’]+[ \t]*$/gm, "");
     const units: string[] = [];
     const stack: string[] = [];
     const pairs: Record<string, string> = { "(": ")", "（": "）", "[": "]", "【": "】", "<": ">" };
@@ -60,7 +61,23 @@ export function splitCallSpeech(text: string): string[] {
         }
         if (unit) result.push(unit);
     }
-    return result;
+    return result.filter(unit => /[\p{L}\p{N}]/u.test(unit));
+}
+
+/** A brief breath between sentences, with occasional longer reflective pauses. */
+export function callSentencePause(text: string, index: number): number {
+    if (/[.…]{2,}|…|(?:想一想|想想|等一下|让我想)/.test(text)) return 1800;
+    if (index > 0 && index % 5 === 0) return 2200;
+    return /[？?][」”"']?$/.test(text.trim()) ? 650 : 320;
+}
+
+function waitForCallPause(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const abort = () => { clearTimeout(timer); reject(new DOMException("通话已取消", "AbortError")); };
+        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, ms);
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+    });
 }
 
 type Playback = { promise: Promise<void>; abort: () => void };
@@ -73,6 +90,7 @@ export async function playCallSpeechUnits<T>(options: {
     play: (clip: T, index: number) => Playback;
     onPlayed?: (clip: T) => void;
     onStart?: (text: string) => void;
+    pauseAfter?: (text: string, index: number) => number;
 }): Promise<T[]> {
     const { units, signal } = options;
     const check = () => { if (signal.aborted) throw new DOMException("通话已取消", "AbortError"); };
@@ -106,6 +124,10 @@ export async function playCallSpeechUnits<T>(options: {
             check();
             clips.push(result.value);
             options.onPlayed?.(result.value);
+            if (i + 1 < units.length && options.pauseAfter) {
+                await waitForCallPause(Math.max(0, options.pauseAfter(units[i], i)), signal);
+                check();
+            }
         } finally {
             signal.removeEventListener("abort", cancelPlayback);
         }

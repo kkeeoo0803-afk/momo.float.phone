@@ -23,8 +23,9 @@ for (const phrase of ['挂电话','挂断吧','你先挂吧','结束通话','挂
 assert.equal(closingTurn(undefined,true,false).finish('晚安[HANGUP]'),false,'auto-chat limit must not end call');
 assert.equal(stripHangup('晚安[HANGUP]'),'晚安');
 const limit=emotionLimiter();
-assert.equal(limit('(sighs)(inhale)',1),'(sighs)');
-assert.equal(limit('(breath)',2),'');
+assert.equal(limit('(sighs)(inhale)',1),'(sighs)(inhale)');
+assert.equal(limit('(breath)',2),'(breath)');
+assert.equal(limit('(breath) (breath)',2),'(breath)');
 assert.equal(limit('(exhale)',4),'(exhale)');
 const {speechWav,createUtterance}=load('call-listener');
 assert.equal(speechWav([new Float32Array(48000)],48000).size,32044);
@@ -32,4 +33,4 @@ const step=createUtterance(16000,()=>{}, 1000);
 step(new Float32Array(4800).fill(0.5));
 assert.equal(step(new Float32Array(15200)),null);
 assert.ok(step(new Float32Array(800)));
-console.log('PASS call names, ordinary words, collisions, noise, closing intent, emotion cooldown and recording');
+console.log('PASS call names, ordinary words, collisions, noise, closing intent, preserved interjections and duplicate suppression and recording');

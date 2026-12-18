@@ -379,9 +379,9 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
                     automate(filter.frequency, cutoff);
                 });
                 const azimuth = ((angle % 360) + 360) % 360;
-                const low = Math.floor(azimuth / 15) * 15;
-                const high = (low + 15) % 360;
-                const fraction = (azimuth - low) / 15;
+                const low = Math.floor(azimuth / 5) * 5;
+                const high = (low + 5) % 360;
+                const fraction = (azimuth - low) / 5;
                 direction(low);
                 if (fraction > 1e-8) direction(high);
                 for (const slot of directions) {
@@ -402,9 +402,9 @@ export async function createMorphChain(ctx: AudioContext): Promise<MorphChain | 
                 for (let i = 0; i <= steps; i++) {
                     const f = i / steps, smooth = f * f * (3 - 2 * f);
                     const angle = ((from.point.angle + delta * smooth) % 360 + 360) % 360;
-                    const low = Math.floor(angle / 15) * 15;
+                    const low = Math.floor(angle / 5) * 5;
                     direction(low);
-                    direction((low + 15) % 360);
+                    direction((low + 5) % 360);
                 }
             }
             // Initialize all direction gains before the source starts.

@@ -572,6 +572,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
                     const playback = playCallSpeech(speechText, voiceConfig,
                         (blob, index, total) => playCallAudio(blob, routeSection(routeTag.route, index, total), routeTag.near, routeSection(routeTag.points, index, total)), {
                             signal: callTurnRef.current?.signal,
+                            naturalPauses: true,
                             onStart: text => showSubtitle(translations[paragraph] || (text === speechText ? displayText : text)),
                             onPlayed: clip => cacheAudio(currentSubtitleId, [clip]),
                             enabled: () => stateRef.current !== "ENDED" && !isSpeakerMutedRef.current,

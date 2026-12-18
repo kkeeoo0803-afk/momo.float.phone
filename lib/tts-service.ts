@@ -1,7 +1,7 @@
 // lib/tts-service.ts — 语音合成服务
 
 import { createCallPcmOutput, readCallPcm } from './call-pcm';
-import { splitCallSpeech, playCallSpeechUnits } from "./call-speech";
+import { splitCallSpeech, playCallSpeechUnits, callSentencePause } from "./call-speech";
 import { stripActionsForSpeech } from "./speech-text";
 import type { VoiceApiConfig, ContentAppId } from "./settings-types";
 import { loadVoiceConfigs, loadBindingConfig, resolveBinding } from "./settings-storage";
@@ -685,7 +685,7 @@ export function playCallSpeech(
     text: string,
     config: VoiceApiConfig,
     play: (blob: Blob, index: number, total: number) => { promise: Promise<void>; abort: () => void },
-    options?: { prepared?: (text: string) => Promise<Blob | null> | undefined; signal?: AbortSignal; preserveWhole?: boolean; streamAudio?: boolean; enabled?: () => boolean; onPlayed?: (clip: Blob) => void; onStart?: (text: string) => void },
+    options?: { prepared?: (text: string) => Promise<Blob | null> | undefined; signal?: AbortSignal; preserveWhole?: boolean; naturalPauses?: boolean; streamAudio?: boolean; enabled?: () => boolean; onPlayed?: (clip: Blob) => void; onStart?: (text: string) => void },
 ): { promise: Promise<Blob[]>; abort: () => void } {
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -734,6 +734,7 @@ export function playCallSpeech(
         return playCallSpeechUnits({
         units,
         signal: controller.signal,
+        pauseAfter: options?.naturalPauses ? callSentencePause : undefined,
         synthesize: async (unit, signal) => {
             if (options?.enabled && !options.enabled()) { abort(); throw new DOMException("播放已停止", "AbortError"); }
             return options?.prepared?.(unit) ?? synthesizeSpeech(unit, config, { signal });
