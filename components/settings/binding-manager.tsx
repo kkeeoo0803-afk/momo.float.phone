@@ -74,7 +74,7 @@ import type { Character } from "@/lib/character-types";
 type Level = "global" | "app-list" | "character" | "app";
 type AppBindingScope = "global" | "character";
 type SingleBindingField = "apiConfigId" | "imageConfigId" | "voiceConfigId" | "sttConfigId" | "presetId" | "userIdentityId";
-type MultiBindingField = "worldBookIds" | "regexIds";
+type MultiBindingField = "worldBookIds" | "callWorldBookIds" | "regexIds";
 type BindingField = SingleBindingField | MultiBindingField;
 type AuxBindingField = "memorySummaryApiConfigId" | "embeddingApiConfigId" | "mascotApiConfigId" | "reasoningTranslateApiConfigId" | "qaApiConfigId";
 
@@ -85,6 +85,7 @@ const BINDING_FIELD_VISUALS: Record<BindingField, { icon: LucideIcon; color: str
     sttConfigId: { icon: AudioLines, color: BINDING_ACCENTS.voice },
     presetId: { icon: Layers, color: BINDING_ACCENTS.preset },
     worldBookIds: { icon: BookOpen, color: BINDING_ACCENTS.worldBook },
+    callWorldBookIds: { icon: BookOpen, color: BINDING_ACCENTS.voice },
     regexIds: { icon: Asterisk, color: BINDING_ACCENTS.regex },
     userIdentityId: { icon: User, color: BINDING_ACCENTS.identity },
 };
@@ -235,6 +236,11 @@ export function BindingManager() {
                 const f = s.worldBookIds.filter(id => validSets.wb.has(id));
                 if (f.length !== s.worldBookIds.length) changed = true;
                 s.worldBookIds = f.length > 0 ? f : undefined;
+            }
+            if (s.callWorldBookIds) {
+                const f = s.callWorldBookIds.filter(id => validSets.wb.has(id));
+                if (f.length !== s.callWorldBookIds.length) changed = true;
+                s.callWorldBookIds = f.length > 0 ? f : undefined;
             }
             if (s.regexIds) {
                 const f = s.regexIds.filter(id => validSets.regex.has(id));
@@ -403,6 +409,7 @@ export function BindingManager() {
         if (slot.presetId) target.presetId = slot.presetId;
         if (slot.userIdentityId) target.userIdentityId = slot.userIdentityId;
         if (slot.worldBookIds && slot.worldBookIds.length > 0) target.worldBookIds = [...slot.worldBookIds];
+        if (slot.callWorldBookIds?.length) target.callWorldBookIds = [...slot.callWorldBookIds];
         if (slot.regexIds && slot.regexIds.length > 0) target.regexIds = [...slot.regexIds];
         return target;
     };
@@ -442,6 +449,7 @@ export function BindingManager() {
         if (slot.presetId) count++;
         if (slot.userIdentityId) count++;
         if (slot.worldBookIds && slot.worldBookIds.length > 0) count++;
+        if (slot.callWorldBookIds?.length) count++;
         if ((!appId || canBindRegexInApp(appId)) && slot.regexIds && slot.regexIds.length > 0) count++;
         return count;
     };
@@ -456,6 +464,7 @@ export function BindingManager() {
             binding.defaults.presetId ||
             binding.defaults.userIdentityId ||
             (binding.defaults.worldBookIds && binding.defaults.worldBookIds.length > 0) ||
+            Boolean(binding.defaults.callWorldBookIds?.length) ||
             (binding.defaults.regexIds && binding.defaults.regexIds.length > 0) ||
             Object.keys(binding.appOverrides).length > 0
         );
@@ -499,7 +508,7 @@ export function BindingManager() {
     ];
 
     const isMultiBindingField = (field: BindingField): field is MultiBindingField =>
-        field === "worldBookIds" || field === "regexIds";
+        field === "worldBookIds" || field === "callWorldBookIds" || field === "regexIds";
 
     const getBindingFieldLabel = (field: BindingField): string => {
         switch (field) {
@@ -510,6 +519,7 @@ export function BindingManager() {
             case "presetId": return "预设";
             case "userIdentityId": return "用户身份";
             case "worldBookIds": return "世界书";
+            case "callWorldBookIds": return "通话语音世界书";
             case "regexIds": return "正则规则";
         }
     };
@@ -525,6 +535,7 @@ export function BindingManager() {
             case "worldBookIds": return stackGlobalWorldBooks
                 ? level === "global" ? "所有角色共享的世界书" : "与全局世界书叠加"
                 : "启用的世界书";
+            case "callWorldBookIds": return "仅语音 / 视频通话叠加加载，普通聊天不加载；仍遵循条目触发条件";
             case "regexIds": return "启用的正则规则";
         }
     };
@@ -567,6 +578,7 @@ export function BindingManager() {
             case "userIdentityId":
                 return identities.map(i => ({ id: i.id, name: i.name }));
             case "worldBookIds":
+            case "callWorldBookIds":
                 return worldBooks.map(w => ({ id: w.id, name: w.name }));
             case "regexIds":
                 return regexes.map(r => ({ id: r.id, name: r.name }));
@@ -678,8 +690,8 @@ export function BindingManager() {
             ? ["apiConfigId", "imageConfigId"]
             : ["apiConfigId", "imageConfigId", "voiceConfigId"];
         const compactFields: BindingField[] = options?.includeRegex === false
-            ? ["sttConfigId", "presetId", "worldBookIds"]
-            : ["sttConfigId", "presetId", "worldBookIds", "regexIds"];
+            ? ["sttConfigId", "presetId", "worldBookIds", "callWorldBookIds"]
+            : ["sttConfigId", "presetId", "worldBookIds", "callWorldBookIds", "regexIds"];
         const renderBindingCard = (field: BindingField, variant: "large" | "small" | "wide") => {
             const display = getSlotFieldDisplay(slot, field, emptyText);
             const valueClassName = [

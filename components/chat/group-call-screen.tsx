@@ -17,7 +17,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { ChatSession, ChatMessage, loadChatSessions, loadChatContacts, loadChatMessages, pushChatMessage, updateChatMessage, getLatestCharacterStateValues, resolveChatUserAvatar } from "@/lib/chat-storage";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import { generateGroupChatCompletion } from "@/lib/group-chat-engine";
-import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
+import { callMicrophoneNote, CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
 import { persistCallAudio } from "@/lib/call-audio-storage";
@@ -118,6 +118,8 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
+    const microphoneMutedRef = useRef(isMuted);
+    microphoneMutedRef.current = isMuted;
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
     const [typedText, setTypedText] = useState("");
     // Track who is currently speaking (for video mode highlight)
@@ -452,7 +454,7 @@ export function GroupCallScreen({ type, session, characters, onEnd, initiator = 
                 disableTools: true,
             signal:controller.signal,
             ...callApiOverride(p),
-            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,voiceHint,closing.note].filter(Boolean).join("\n"),
+            callNote:["当前为群通话。遵守原有说话人标记，每条只说一句完整的口语，以句末标点结尾，长回复按原格式逐句另起一行。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。不要输出动作描写。",callLanguageNote(p.languages.output),opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,callMicrophoneNote(microphoneMutedRef.current, inputMode === "text"),voiceHint,closing.note].filter(Boolean).join("\n"),
                 onCallSentence: p.streaming && p.languages.output !== "en" ? (r, index) => {
                     if (controller.signal.aborted || generationRef.current !== controller) return;
                     const speakableText = splitCallResponse(r.responseText).text;

@@ -357,9 +357,13 @@ async function buildGroupChatPromptMessages(
         const scheduleSummary = buildCalendarScheduleMarker("character", charId, getWeekStartIso(now));
         const currentSchedule = getCurrentCalendarScheduleForPrompt("character", charId, now);
         const charSlot = resolveBinding(bindings, charId, "group_chat");
+        const callWorldBookIds = activeAppTags.some(tag => tag === "voice" || tag === "video")
+            ? charSlot.callWorldBookIds ?? []
+            : [];
+        const worldBookIds = [...new Set([...(charSlot.worldBookIds ?? []), ...callWorldBookIds])];
         const worldBooks = promptProfile?.enableWorldBooks === false
             ? []
-            : (charSlot.worldBookIds || []).map(id => allWorldBooks.find(w => w.id === id)).filter(Boolean) as typeof allWorldBooks;
+            : worldBookIds.map(id => allWorldBooks.find(w => w.id === id)).filter(Boolean) as typeof allWorldBooks;
         const timeline = await loadNativeTimelineAsync(charId, {
             appId: "group_chat", userName,
             excludeOfflineSessionId: options?.excludeOfflineSessionId,

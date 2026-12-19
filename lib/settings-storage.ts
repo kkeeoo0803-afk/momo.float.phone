@@ -1115,6 +1115,7 @@ export function resolveBinding(
         presetId: global.presetId,
         userIdentityId: global.userIdentityId,
         worldBookIds: global.worldBookIds ? [...global.worldBookIds] : undefined,
+        callWorldBookIds: global.callWorldBookIds ? [...global.callWorldBookIds] : undefined,
         regexIds: global.regexIds ? [...global.regexIds] : undefined,
     };
 
@@ -1127,6 +1128,7 @@ export function resolveBinding(
         if (slot.presetId) resolved.presetId = slot.presetId;
         if (slot.userIdentityId) resolved.userIdentityId = slot.userIdentityId;
         if (slot.worldBookIds && slot.worldBookIds.length > 0) resolved.worldBookIds = [...slot.worldBookIds];
+        if (slot.callWorldBookIds?.length) resolved.callWorldBookIds = [...slot.callWorldBookIds];
         if (slot.regexIds && slot.regexIds.length > 0) resolved.regexIds = [...slot.regexIds];
     };
 

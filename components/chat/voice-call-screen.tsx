@@ -17,7 +17,7 @@ import { ChatSession, ChatMessage, loadChatContacts, loadChatMessages, pushChatM
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
+import { callMicrophoneNote, CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse, splitCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult, ChatEngineError } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -160,6 +160,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
     const [thoughts, setThoughts] = useState<{ id: string; text: string }[]>([]);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
+    const microphoneMutedRef = useRef(isMuted);
+    microphoneMutedRef.current = isMuted;
     const [isSpeakerOn, setIsSpeakerOn] = useState(() => {
         if (typeof window === "undefined") return false;
         if (isShellEnvironment()) {
@@ -748,10 +750,11 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                 ephemeralSystemNote: [
                     voiceHint,
                     turnVoice?.provider === "Minimax" && /^speech-2\.8-(hd|turbo)$/i.test(turnVoice.model?.trim() || "")
-                        ? "根据角色当下情绪在台词中自然加入英文半角语气标签，例如轻笑 (chuckle)、大笑 (laughs)、惊讶 (gasps)、叹气 (sighs)。标签紧贴对应台词，不单独成行，每轮最多一个，平静时可省略。"
+                        ? "语气标签遵循当前角色及其挂载世界书的规则，仅在语境需要时使用，不默认添加或重复使用。标签必须与对应台词写在同一行并紧贴台词，不能单独成行或作为独立语音片段。"
                         : "",
                     '当前正在语音通话。一行只说一句完整的口语，每句用句末标点结尾并换行。长回复逐句发送，不要挤成一段。用户要求讲故事、解释或详细叙述时，可以自然展开，不要为了追求短句而删掉内容。直接输出台词，不要把台词包成语音条或动作描写。不输出思考过程。保持角色设定、现有必要控制标记和适用的语气标签。',
                     opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE,
+                    callMicrophoneNote(microphoneMutedRef.current, inputMode === "text"),
                     callLanguageNote(turnLanguages.output),
                     closing.note,
                 ].filter(Boolean).join('\n'),
@@ -1166,7 +1169,7 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
     /** 重听一句。优先放缓存，没有就现场合成；合成结果缓存起来，避免重复烧 TTS 额度。 */
     const handleReplaySubtitle = useCallback(async (sub: SubtitleEntry) => {
         const { text: spokenText, route: replayRoute, near: replayNear, points: replayPoints } = takeRouteTag((sub.speechText || sub.text).trim());
-        const text = stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(spokenText)));
+        const text = stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(spokenText)), true);
         if (!text) return;
         // 先掐掉正在播的那句，否则两句叠在一起听不清
         if (audioAbortRef.current) { audioAbortRef.current(); audioAbortRef.current = null; }
@@ -1634,8 +1637,8 @@ export function VoiceCallScreen({ session, character, onEnd, onConnect, answered
                         )}
                     {callState === "CONNECTING" && initiator === "character" ? (
                         <div className="voice-call-actions" role="group" aria-label="来电操作">
-                            <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="拒接" onClick={handleHangup}><span style={{fontSize: 30}}>☎</span></button><span>拒接</span></div>
-                            <div className="voice-call-action"><button type="button" className="voice-call-control" style={{background: "#07c160", color: "white"}} aria-label="接听" onClick={() => { if (stateRef.current !== "CONNECTING") return; stateRef.current = "IDLE"; setCallState("IDLE"); onConnect?.(); }}><span style={{fontSize: 30}}>☎</span></button><span>接听</span></div>
+                            <div className="voice-call-action voice-call-action-end"><button type="button" className="voice-call-control" aria-label="拒接" onClick={handleHangup}><svg style={{transform: "rotate(135deg)"}} width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.09 9.89a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92z"/></svg></button><span>拒接</span></div>
+                            <div className="voice-call-action"><button type="button" className="voice-call-control" style={{background: "#07c160", color: "white"}} aria-label="接听" onClick={() => { if (stateRef.current !== "CONNECTING") return; stateRef.current = "IDLE"; setCallState("IDLE"); onConnect?.(); }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.09 9.89a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92z"/></svg></button><span>接听</span></div>
                         </div>
                     ) : <div className="voice-call-actions" role="group" aria-label="通话控制">
                     <div className="voice-call-action"><button type="button" className={"voice-call-control" + (isMuted ? " is-active" : "")} aria-pressed={isMuted} aria-label={isMuted ? "取消静音" : "静音"} onClick={() => { captureRef.current?.abort(); setIsMuted(!isMuted); }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>{isMuted && <path d="m3 3 18 18"/>}</svg></button><span>{isMuted ? "已静音" : "静音"}</span></div>

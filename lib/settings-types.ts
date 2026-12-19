@@ -346,6 +346,8 @@ export type BindingSlot = {
     presetId?: string;
     userIdentityId?: string;
     worldBookIds?: string[];
+    /** 仅语音/视频通话额外加载的世界书，按角色独立绑定。 */
+    callWorldBookIds?: string[];
     regexIds?: string[];
 };
 

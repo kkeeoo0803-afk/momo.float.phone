@@ -5347,6 +5347,7 @@
 
 .call-text-input-row .call-text-input-shell {
   flex: 1;
+  min-width: 0;
   width: auto;
 }
 
@@ -5476,6 +5477,8 @@
 }
 
 .call-text-input-shell {
+  box-sizing: border-box;
+  min-width: 0;
   width: 100%;
   min-height: 42px;
   display: flex;
@@ -5497,8 +5500,9 @@
   outline: 0;
   background: transparent;
   color: #fff;
-  font-size: calc(13.5px*var(--app-text-scale,1));
-  line-height: 1.35;
+  font-size: max(16px, calc(13.5px*var(--app-text-scale,1)));
+  line-height: 1.4;
+  min-height: 30px;
 }
 
 .call-text-input::placeholder {
@@ -5510,8 +5514,9 @@
 }
 
 .call-text-send-btn {
-  width: 32px;
-  height: 28px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: 999px;
   display: inline-flex;
@@ -7910,3 +7915,11 @@
 .call-thought-caption { color:#65656d; font-size:12px; margin:12px 0 18px; }
 .call-thought-list { min-height:0; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap; line-height:1.8; }
 .call-thought-list article { padding:14px; border-radius:16px; background:#ffffff70; margin-bottom:12px; }
+
+/* Keep call text controls usable on narrow screens. */
+.call-text-input-panel button:focus-visible { outline: 2px solid rgba(255,255,255,.9); outline-offset: 3px; }
+@media (max-width: 380px) {
+ .voicecall-text-input-panel { left: 12px; right: 12px; }
+ .call-text-input-row { gap: 6px; }
+ .call-text-input-shell { gap: 4px; padding-left: 10px; }
+}

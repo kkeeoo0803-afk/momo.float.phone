@@ -1952,7 +1952,10 @@ export async function buildChatPromptMessages(
     preset = withChineseThinkingPrompt(preset, chineseThinkingEnabled);
 
     const allWorldBooks = loadWorldBooks();
-    const extraWorldBookIds = options?.extraWorldBookIds ?? [];
+    const callWorldBookIds = mergeAppTags(options?.appTags, promptProfile?.appTags, resolvedAppId).some(tag => tag === "voice" || tag === "video")
+        ? activeSlot.callWorldBookIds ?? []
+        : [];
+    const extraWorldBookIds = [...(options?.extraWorldBookIds ?? []), ...callWorldBookIds];
     const worldBookIds = options?.worldBookIdsOverride
         ? [...new Set(options.worldBookIdsOverride)]
         : [...new Set([...(activeSlot.worldBookIds || []), ...extraWorldBookIds])];

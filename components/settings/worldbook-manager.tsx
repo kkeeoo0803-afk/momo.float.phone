@@ -104,13 +104,16 @@ export function WorldBookManager({ isActive = true }: { isActive?: boolean } = {
             const boundNames: string[] = [];
             const boundCharProfiles: string[] = [];
             // Check global defaults
-            if (bindingConfig.globalDefaults.worldBookIds?.includes(activeBookId)) {
+            if (bindingConfig.globalDefaults.worldBookIds?.includes(activeBookId)
+                || bindingConfig.globalDefaults.callWorldBookIds?.includes(activeBookId)) {
                 boundNames.push(stackGlobalWorldBooks ? "全局共享" : "全局默认");
             }
             // Check character bindings
             for (const cb of bindingConfig.characterBindings) {
                 const hasIt = cb.defaults.worldBookIds?.includes(activeBookId)
-                    || Object.values(cb.appOverrides).some(slot => slot?.worldBookIds?.includes(activeBookId));
+                    || cb.defaults.callWorldBookIds?.includes(activeBookId)
+                    || Object.values(cb.appOverrides).some(slot => slot?.worldBookIds?.includes(activeBookId)
+                        || slot?.callWorldBookIds?.includes(activeBookId));
                 if (hasIt) {
                     const char = characters.find(c => c.id === cb.characterId);
                     if (char) {

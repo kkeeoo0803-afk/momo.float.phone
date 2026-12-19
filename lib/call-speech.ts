@@ -1,3 +1,6 @@
+const speechTagPattern = /[（(]\s*(?:laughs|chuckle|coughs|clear-throat|groans|breath|pant|inhale|exhale|gasps|sniffs|sighs|snorts|burps|lip-smacking|humming|hissing|emm|sneezes)\s*[)）]/gi;
+const withoutSpeechTags = (text: string) => text.replace(speechTagPattern, "");
+
 /** Sentence-level TTS prefetch. Contains no network or browser side effects. */
 export function splitCallSpeech(text: string): string[] {
     text = text.replace(/^[ \t]*[「」『』“”"'‘’]+[ \t]*$/gm, "");
@@ -61,7 +64,19 @@ export function splitCallSpeech(text: string): string[] {
         }
         if (unit) result.push(unit);
     }
-    return result.filter(unit => /[\p{L}\p{N}]/u.test(unit));
+    // A tag on its own line must travel with speech, never as a separate TTS request.
+    const joined: string[] = [];
+    let pendingTags = "";
+    for (const unit of result) {
+        if (!/[\p{L}\p{N}]/u.test(withoutSpeechTags(unit))) {
+            if (withoutSpeechTags(unit) !== unit) pendingTags += unit + " ";
+            continue;
+        }
+        joined.push(pendingTags + unit);
+        pendingTags = "";
+    }
+    if (pendingTags && joined.length) joined[joined.length - 1] += " " + pendingTags.trim();
+    return joined;
 }
 
 /** A brief breath between sentences, with occasional longer reflective pauses. */
@@ -149,9 +164,15 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
             while (buffer) {
                 // Keep one visible character of lookahead for a pipe, closing
                 // quote, another punctuation mark or metadata split across deltas.
-                const newline = buffer.indexOf("\n");
+                let newline = buffer.indexOf("\n");
+                while (newline >= 0) {
+                    const prefix = buffer.slice(0, newline + 1);
+                    if (/[\p{L}\p{N}]/u.test(withoutSpeechTags(prefix)) || withoutSpeechTags(prefix) === prefix) break;
+                    newline = buffer.indexOf("\n", newline + 1);
+                }
                 const first = splitCallSpeech(buffer)[0];
-                const boundary = first ? buffer.indexOf(first) + first.length : 0;
+                const firstIndex = first ? buffer.indexOf(first) : -1;
+                const boundary = firstIndex >= 0 ? firstIndex + first.length : 0;
                 const next = buffer.slice(boundary).trimStart();
                 const inline = boundary > 0 && (newline < 0 || boundary < newline)
                     && /[。！？!?.；;，,、][”’"」』]*$/.test(first) && /^[\p{L}\p{N}“「『]/u.test(next);
@@ -163,7 +184,9 @@ export function createCallSentencePublisher(publish: (text: string) => void | Pr
                     buffer = buffer.slice(end);
                     continue;
                 }
-                const plain = raw.replace(/\((?:breath|chuckle|laughs|sighs|inhale|exhale|gasps)\)/gi, '');
+                const plain = withoutSpeechTags(raw);
+                // Wait for the associated sentence when a tag arrives on its own line.
+                if (!/[\p{L}\p{N}]/u.test(plain) && plain !== raw) return;
                 if (/[\[\]【】<>（）()*|｜@`\\{}]/.test(plain) || /^\s*(?:旁白|动作|action|narration)\s*[：:]/i.test(plain)) { held = true; return; }
                 if (/^\s*(?:EN|ZH)\s*[:：]/i.test(raw)) { held = true; return; }
                 const hardBoundary = /[。！？!?.；;][”’"」』]*\s*$/.test(raw);

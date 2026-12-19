@@ -10,7 +10,7 @@ import { ChatSession, ChatMessage, loadChatMessages, pushChatMessage, updateChat
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
-import { CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse } from "@/lib/call-response";
+import { callMicrophoneNote, CALL_OPENING_NOTE, CALL_MEMORY_NOTE, parseCallResponse } from "@/lib/call-response";
 import { generateChatCompletion, flattenCompletionResult } from "@/lib/chat-engine";
 import { resolveUserIdentity } from "@/lib/settings-storage";
 import { cancelFollowUp } from "@/lib/follow-up-service";
@@ -109,6 +109,8 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([]);
     const [interimText, setInterimText] = useState("");
     const [isMuted, setIsMuted] = useState(false);
+    const microphoneMutedRef = useRef(isMuted);
+    microphoneMutedRef.current = isMuted;
     const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
     const [inputMode, setInputMode] = useState<"voice" | "text">(() => androidTextInputOnly ? "text" : "voice");
     const draftHint = useRef<string | undefined>(undefined);
@@ -524,7 +526,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
             const frame = captureCameraFrame();
             const aiResponseText = flattenCompletionResult(await generateChatCompletion(session, messagesRef.current, {
                 appTags: ["chat", "video"],
-                ephemeralSystemNote: [opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE, voiceHint].filter(Boolean).join("\n"),
+                ephemeralSystemNote: [opening ? CALL_OPENING_NOTE : '', CALL_MEMORY_NOTE, callMicrophoneNote(microphoneMutedRef.current, inputMode === "text"), voiceHint].filter(Boolean).join("\n"),
                 signal: callTurnRef.current?.signal,
                 attachedImages: frame ? [frame] : undefined,
             }));
@@ -793,7 +795,7 @@ export function VideoCallScreen({ session, character, onEnd, onConnect, initiato
     /** 重听一句。优先放缓存，没有就现场合成。 */
     const handleReplaySubtitle = useCallback(async (sub: SubtitleEntry) => {
         const { text: spokenText, route: replayRoute, near: replayNear, points: replayPoints } = takeRouteTag((sub.speechText || sub.text).trim());
-        const text = spokenText;
+        const text = stripActionsForSpeech(stripBilingualForSpeech(cleanCallControls(spokenText)), true);
         if (!text) return;
         if (audioAbortRef.current) { audioAbortRef.current(); audioAbortRef.current = null; }
         const cached = audioCacheRef.current.get(sub.id);
